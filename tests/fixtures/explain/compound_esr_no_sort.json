@@ -1,0 +1,25 @@
+{
+  "queryPlanner": {
+    "winningPlan": {
+      "stage": "FETCH",
+      "inputStage": {
+        "stage": "IXSCAN",
+        "indexName": "idx_category_active_price_desc"
+      }
+    }
+  },
+  "executionStats": {
+    "executionTimeMillis": 4,
+    "totalDocsExamined": 12,
+    "totalKeysExamined": 12,
+    "nReturned": 12,
+    "executionStages": {
+      "stage": "FETCH",
+      "nReturned": 12,
+      "inputStage": {
+        "stage": "IXSCAN",
+        "indexName": "idx_category_active_price_desc"
+      }
+    }
+  }
+}

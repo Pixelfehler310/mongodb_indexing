@@ -1,0 +1,30 @@
+{
+  "queryPlanner": {
+    "winningPlan": {
+      "stage": "SORT",
+      "inputStage": {
+        "stage": "FETCH",
+        "inputStage": {
+          "stage": "IXSCAN",
+          "indexName": "idx_price_category_active_bad"
+        }
+      }
+    }
+  },
+  "executionStats": {
+    "executionTimeMillis": 8,
+    "totalDocsExamined": 48,
+    "totalKeysExamined": 48,
+    "nReturned": 12,
+    "executionStages": {
+      "stage": "SORT",
+      "inputStage": {
+        "stage": "FETCH",
+        "inputStage": {
+          "stage": "IXSCAN",
+          "indexName": "idx_price_category_active_bad"
+        }
+      }
+    }
+  }
+}

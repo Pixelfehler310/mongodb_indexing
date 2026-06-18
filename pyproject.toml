@@ -1,0 +1,48 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mongodb-indexing-lab"
+version = "0.1.0"
+description = "MongoDB indexing benchmark lab for seminar evidence generation"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "pymongo>=4.8",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.2",
+  "pytest-cov>=5.0",
+  "ruff>=0.5",
+]
+mongo = [
+  "pymongo>=4.8",
+]
+visual = [
+  "pandas>=2.2",
+  "matplotlib>=3.9",
+]
+all = [
+  "pandas>=2.2",
+  "matplotlib>=3.9",
+]
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+markers = [
+  "integration: tests that require a running MongoDB instance",
+  "e2e: tests that run full CLI workflows",
+]
+
+[tool.ruff]
+line-length = 100

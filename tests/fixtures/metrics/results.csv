@@ -1,0 +1,10 @@
+run_id,profile,scale_name,document_count,scenario,strategy,repetition,random_seed,execution_time_ms,total_docs_examined,total_keys_examined,n_returned,has_sort_stage,winning_stage_summary,index_name_used,raw_explain_path,created_at
+demo,smoke,tiny,1000,standard_category_filter,baseline_none,1,42,18.0,1000,0,180,False,COLLSCAN,,raw/1.json,2026-06-17T15:30:00+00:00
+demo,smoke,tiny,1000,standard_category_filter,single_category,1,42,2.0,180,180,180,False,FETCH > IXSCAN,idx_category,raw/2.json,2026-06-17T15:30:00+00:00
+demo,smoke,tiny,1000,shop_filter_sort,baseline_none,1,42,20.0,1000,0,90,True,SORT > COLLSCAN,,raw/3.json,2026-06-17T15:30:00+00:00
+demo,smoke,tiny,1000,shop_filter_sort,compound_bad_sort_first,1,42,6.0,90,90,90,True,SORT > FETCH > IXSCAN,idx_price_category_active_bad,raw/4.json,2026-06-17T15:30:00+00:00
+demo,smoke,tiny,1000,shop_filter_sort,compound_esr,1,42,3.0,90,90,90,False,FETCH > IXSCAN,idx_category_active_price_desc,raw/5.json,2026-06-17T15:30:00+00:00
+demo,smoke,tiny,1000,tag_search,baseline_none,1,42,14.0,1000,0,220,False,COLLSCAN,,raw/6.json,2026-06-17T15:30:00+00:00
+demo,smoke,tiny,1000,tag_search,multikey_tags,1,42,3.0,220,220,220,False,FETCH > IXSCAN,idx_tags,raw/7.json,2026-06-17T15:30:00+00:00
+demo,smoke,tiny,1000,active_product_lookup,baseline_none,1,42,11.0,1000,0,1,False,COLLSCAN,,raw/8.json,2026-06-17T15:30:00+00:00
+demo,smoke,tiny,1000,active_product_lookup,partial_product_active,1,42,1.0,1,1,1,False,FETCH > IXSCAN,idx_product_id_active_only,raw/9.json,2026-06-17T15:30:00+00:00
