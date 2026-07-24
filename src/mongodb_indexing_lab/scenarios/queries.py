@@ -12,6 +12,11 @@ class PreparedQuery:
     projection: dict[str, int] | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class ScenarioContext:
+    active_product_id: str | None = None
+
+
 def standard_category_filter() -> PreparedQuery:
     return PreparedQuery(filter={"category": "Sports"})
 
@@ -27,12 +32,11 @@ def tag_search() -> PreparedQuery:
     return PreparedQuery(filter={"tags": "outdoor"})
 
 
-def active_product_lookup(collection: Any) -> PreparedQuery:
-    document = collection.find_one(
-        {"isActive": True},
-        sort=[("productId", 1)],
-        projection={"_id": 0, "productId": 1},
-    )
-    if not document or "productId" not in document:
-        raise RuntimeError("Scenario 'active_product_lookup' requires at least one active product.")
-    return PreparedQuery(filter={"productId": document["productId"], "isActive": True})
+def tag_search_selective() -> PreparedQuery:
+    return PreparedQuery(filter={"tags": "limited"})
+
+
+def active_product_lookup(context: ScenarioContext) -> PreparedQuery:
+    if not context.active_product_id:
+        raise RuntimeError("Scenario 'active_product_lookup' requires a resolved active product id.")
+    return PreparedQuery(filter={"productId": context.active_product_id, "isActive": True})

@@ -161,6 +161,9 @@ multikey_tags:
 
 partial_product_active:
   { productId: 1 }, partialFilterExpression: { isActive: true }
+
+full_product_id:
+  { productId: 1 }
 ```
 
 ### TDD Tests
@@ -202,7 +205,8 @@ Implement realistic query scenarios and capture `explain("executionStats")` outp
 | A | Standard category filter | `{ category: "Sports" }` | baseline vs `single_category` |
 | B | Shop filter and sort | `{ category: "Electronics", isActive: true }`, sort `price desc` | baseline vs bad compound vs `compound_esr` |
 | C | Tag search | `{ tags: "outdoor" }` | baseline vs `multikey_tags` |
-| D | Active product lookup | `{ productId: selectedActiveProductId, isActive: true }` | baseline vs `partial_product_active` |
+| C2 | Selective tag search | `{ tags: "limited" }` | baseline vs `multikey_tags` |
+| D | Active product lookup | `{ productId: selectedActiveProductId, isActive: true }` | baseline vs full vs partial `productId` index |
 
 ### TDD Tests
 

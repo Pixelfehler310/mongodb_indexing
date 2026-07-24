@@ -60,6 +60,17 @@ def _build_registry() -> dict[str, IndexStrategy]:
             ),
             expected_use_cases=("shop_filter_sort",),
         ),
+        "full_product_id": IndexStrategy(
+            name="full_product_id",
+            description="Complete productId index used as the control for the partial index.",
+            indexes_to_create=(
+                IndexDefinition(
+                    keys=(("productId", 1),),
+                    name="idx_product_id_full",
+                ),
+            ),
+            expected_use_cases=("active_product_lookup",),
+        ),
         "multikey_tags": IndexStrategy(
             name="multikey_tags",
             description="Multikey index on the tags array.",
@@ -69,7 +80,7 @@ def _build_registry() -> dict[str, IndexStrategy]:
                     name="idx_tags",
                 ),
             ),
-            expected_use_cases=("tag_search",),
+            expected_use_cases=("tag_search", "tag_search_selective"),
         ),
         "partial_product_active": IndexStrategy(
             name="partial_product_active",

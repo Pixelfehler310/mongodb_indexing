@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import subprocess
 from typing import Any
+from uuid import uuid4
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,7 +32,9 @@ class ArtifactLayout:
 
 def create_artifact_layout(artifact_root: Path, profile_name: str) -> ArtifactLayout:
     started_at = datetime.now(UTC)
-    run_id = f"{started_at.strftime('%Y-%m-%d_%H%M%S')}_{profile_name}"
+    run_id = (
+        f"{started_at.strftime('%Y-%m-%d_%H%M%S_%f')}_{profile_name}_{uuid4().hex[:8]}"
+    )
     root = artifact_root / run_id
     raw_explain_dir = root / "raw_explain"
     metrics_dir = root / "metrics"
@@ -63,8 +66,13 @@ def read_json(path: Path) -> dict[str, Any]:
 
 def write_manifest(layout: ArtifactLayout, manifest: dict[str, Any]) -> None:
     write_json(layout.manifest_path, manifest)
+
+
+def mark_run_successful(layout: ArtifactLayout) -> None:
     latest_path = layout.root.parent / "latest.txt"
-    latest_path.write_text(layout.run_id, encoding="utf-8")
+    temporary_path = layout.root.parent / f".latest-{layout.run_id}.tmp"
+    temporary_path.write_text(layout.run_id, encoding="utf-8")
+    temporary_path.replace(latest_path)
 
 
 def resolve_run_directory(artifact_root: Path, *, run_id: str | None = None, latest: bool = False) -> Path:
@@ -100,6 +108,19 @@ def get_git_commit() -> str | None:
     except Exception:
         return None
     return completed.stdout.strip() or None
+
+
+def get_git_dirty_state() -> bool | None:
+    try:
+        completed = subprocess.run(
+            ["git", "status", "--porcelain"],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+    except Exception:
+        return None
+    return bool(completed.stdout.strip())
 
 
 def _json_default(value: Any) -> Any:

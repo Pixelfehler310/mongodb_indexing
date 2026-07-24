@@ -6,6 +6,16 @@ param(
     [string]$Argument
 )
 
+function Invoke-DockerCompose {
+    param([Parameter(ValueFromRemainingArguments = $true)][string[]]$ComposeArgs)
+    if (Get-Command docker-compose -ErrorAction SilentlyContinue) {
+        & docker-compose @ComposeArgs
+    }
+    else {
+        & docker compose @ComposeArgs
+    }
+}
+
 switch ($Command) {
     "setup" {
         python -m venv .venv
@@ -13,10 +23,13 @@ switch ($Command) {
         .\.venv\Scripts\python -m pip install -e .[dev,all]
     }
     "mongo-up" {
-        docker compose up -d mongo
+        Invoke-DockerCompose up -d mongo
+    }
+    "mongo-benchmark-up" {
+        Invoke-DockerCompose -f docker-compose.yml -f docker-compose.benchmark.yml up -d mongo
     }
     "mongo-down" {
-        docker compose down
+        Invoke-DockerCompose down
     }
     "test" {
         .\.venv\Scripts\python -m pytest tests/unit
@@ -26,7 +39,19 @@ switch ($Command) {
     }
     "benchmark" {
         if (-not $Argument) { throw "Provide a profile name." }
-        .\.venv\Scripts\python -m mongodb_indexing_lab benchmark --profile $Argument
+        $previousCpuLimit = $env:MONGODB_INDEXING_DOCKER_CPU_LIMIT
+        $previousMemoryLimit = $env:MONGODB_INDEXING_DOCKER_MEMORY_LIMIT_MB
+        try {
+            if ($Argument -in @("seminar", "full")) {
+                $env:MONGODB_INDEXING_DOCKER_CPU_LIMIT = "2.0"
+                $env:MONGODB_INDEXING_DOCKER_MEMORY_LIMIT_MB = "2048"
+            }
+            .\.venv\Scripts\python -m mongodb_indexing_lab benchmark --profile $Argument
+        }
+        finally {
+            $env:MONGODB_INDEXING_DOCKER_CPU_LIMIT = $previousCpuLimit
+            $env:MONGODB_INDEXING_DOCKER_MEMORY_LIMIT_MB = $previousMemoryLimit
+        }
     }
     "visualize" {
         if ($Argument -eq "latest") {
@@ -40,6 +65,6 @@ switch ($Command) {
         }
     }
     default {
-        throw "Supported commands: setup, mongo-up, mongo-down, test, smoke, benchmark, visualize"
+        throw "Supported commands: setup, mongo-up, mongo-benchmark-up, mongo-down, test, smoke, benchmark, visualize"
     }
 }

@@ -141,7 +141,7 @@ popular
 limited
 ```
 
-The tag `outdoor` should occur often enough for Scenario C to return meaningful results, but not so often that the query is indistinguishable from a broad collection scan.
+The tags `outdoor` and `limited` form the Scenario C selectivity comparison. Their observed prevalence is recorded after seeding, and `outdoor` must occur at least twice as often as `limited`.
 
 ### Index Layer
 
@@ -175,7 +175,7 @@ QueryScenario
   compatible_strategies
 ```
 
-Scenario D needs a parameter resolver that picks an active `productId` from the current dataset.
+Scenario D receives one active `productId` resolved during seeding. The same value is reused across all strategies and repetitions so parameter lookup cannot warm or bias one comparison.
 
 ### Benchmark Layer
 
@@ -228,6 +228,7 @@ The rough specification only requires small, medium, and large. The extra `tiny`
 | `compound_bad_sort_first` | `{ price: -1, category: 1, isActive: 1 }` | Demonstrate poor order for Scenario B |
 | `compound_esr` | `{ category: 1, isActive: 1, price: -1 }` | Validate ESR behavior for equality plus sort |
 | `multikey_tags` | `{ tags: 1 }` | Validate array index behavior |
+| `full_product_id` | `{ productId: 1 }` | Full-index control for the partial-index comparison |
 | `partial_product_active` | `{ productId: 1 }` with `{ isActive: true }` partial filter | Validate active product lookup and partial index eligibility |
 
 ## Scenario Contract
@@ -237,6 +238,7 @@ The rough specification only requires small, medium, and large. The extra `tiny`
 | `standard_category_filter` | `{ category: "Sports" }` | none | Single index reduces docs examined |
 | `shop_filter_sort` | `{ category: "Electronics", isActive: true }` | `{ price: -1 }` | ESR index reduces docs examined and avoids sort stage |
 | `tag_search` | `{ tags: "outdoor" }` | none | Multikey index uses array index entries |
+| `tag_search_selective` | `{ tags: "limited" }` | none | Compare multikey benefit at higher selectivity |
 | `active_product_lookup` | `{ productId: <active id>, isActive: true }` | none | Partial index is eligible and precise |
 
 ## Explain Metrics Contract
@@ -265,7 +267,10 @@ raw_explain/<scale>/<scenario>/<strategy>/rep_<n>.json
 metrics/results.csv
 metrics/results.json
 metrics/summary_by_scenario.csv
+metrics/index_observations.csv
+analysis/hypothesis_assessment.json
 charts/*.png
+charts/*.svg
 report/summary.md
 report/dashboard.html
 logs/run.log

@@ -62,9 +62,11 @@ artifacts/
         results.csv
         results.json
       charts/
-        execution_time_by_scale.png
-        docs_examined_ratio.png
-        sort_stage_heatmap.png
+        laufzeit_uebersicht.png
+        single_field_effizienz.svg
+        esr_vergleich.svg
+        multikey_selektivitaet.svg
+        partial_index_vergleich.svg
       report/
         summary.md
         dashboard.html

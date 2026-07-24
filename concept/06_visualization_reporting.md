@@ -15,7 +15,7 @@ Each completed run should produce:
 
 ## Chart Set
 
-### Chart 1: Execution Time by Scale
+### Chart 1: German Execution-Time Overview
 
 Purpose: show how latency changes as document count grows.
 
@@ -33,7 +33,7 @@ Expected insight:
 - Baseline grows more strongly with scale.
 - Relevant indexes should flatten or reduce growth depending on selectivity.
 
-### Chart 2: Documents Examined Ratio
+### Chart 2: Single-Field Efficiency
 
 Purpose: show scan efficiency independent of machine speed.
 
@@ -54,51 +54,50 @@ Expected insight:
 - Strong index usage should examine close to the number of returned documents.
 - Baseline scans should be much higher on broad collections.
 
-### Chart 3: Keys Examined by Strategy
+### Chart 3: ESR Comparison
 
-Purpose: show how much index work MongoDB performs.
-
-Recommended design:
-
-- Grouped bar chart by scenario and strategy.
-- X-axis: scale.
-- Y-axis: median keys examined.
-
-Expected insight:
-
-- Baseline should usually have zero keys examined.
-- Indexed runs should show key traversal, which must be interpreted alongside docs examined.
-
-### Chart 4: Sort Stage Heatmap
-
-Purpose: make Scenario B easy to interpret.
+Purpose: show runtime, document work, and key work for baseline, bad compound order, and ESR.
 
 Recommended design:
 
-- Rows: strategy.
-- Columns: scale.
-- Cell value: percentage of measured repetitions with detected sort stage.
-- Color: low is good, high is problematic.
+- Three coordinated panels for time, documents examined, and keys examined.
+- X-axis: document scale.
+- Series: baseline, bad compound order, ESR.
 
 Expected insight:
 
-- Bad compound order should require an in-memory sort more often.
-- ESR index should avoid the sort stage if the query plan follows expectations.
+- The bad compound index may avoid a sort while still scanning all keys and documents.
+- The ESR strategy should bound work to the returned result set.
 
-### Chart 5: Partial Index Evidence
+### Chart 4: Multikey Selectivity Comparison
+
+Purpose: contrast the common `outdoor` tag with the more selective `limited` tag.
+
+Recommended design:
+
+- Paired bars for `outdoor` and `limited` at the largest scale.
+- Left panel: median execution time.
+- Right panel: documents examined per returned document.
+- Labels include the observed tag prevalence.
+
+Expected insight:
+
+- Both variants should use the multikey index structurally.
+- Only the more selective variant is expected to produce a temporal benefit.
+
+### Chart 5: Full-vs.-Partial Index Evidence
 
 Purpose: validate Scenario D and explain partial index behavior.
 
 Recommended design:
 
-- Bar chart comparing baseline and partial index for active product lookup.
-- Include docs examined and keys examined.
-- Optional secondary table for index size if collection stats are collected.
+- Three panels comparing baseline, full index, and partial index.
+- Include documents examined, index size, and index creation duration.
 
 Expected insight:
 
 - Query must include `isActive: true`.
-- Partial index should be eligible and precise for active product lookup.
+- Full and partial index should both be precise; the partial index should be smaller.
 
 ## Dashboard Layout
 
@@ -115,17 +114,17 @@ Overview Cards
   Strategies
   Failed or missing rows
 
-Charts
-  Execution time by scale
-  Documents examined ratio
-  Keys examined by strategy
-  Sort stage heatmap
-  Partial index evidence
+Hypothesis matrix
+  H1-H4 status and core evidence
 
-Tables
-  Median metrics by scenario and strategy
-  Raw metric rows with filters
-  Artifact links or paths
+Interactive scenarios
+  Plotly lines with IQR, hover values, zoom, and legend toggles
+
+Static charts
+  Five German PNG/SVG figures
+
+Links
+  CSV, manifest, hypothesis JSON, and representative raw explain files
 ```
 
 Use an interactive HTML report for exploration and static PNG charts for seminar insertion.
@@ -155,9 +154,11 @@ Use an interactive HTML report for exploration and static PNG charts for seminar
 
 ## Generated Charts
 
-- charts/execution_time_by_scale.png
-- charts/docs_examined_ratio.png
-- charts/sort_stage_heatmap.png
+- charts/laufzeit_uebersicht.svg
+- charts/single_field_effizienz.svg
+- charts/esr_vergleich.svg
+- charts/multikey_selektivitaet.svg
+- charts/partial_index_vergleich.svg
 
 ## Notes for Seminar Write-Up
 

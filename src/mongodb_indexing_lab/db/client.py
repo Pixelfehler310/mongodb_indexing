@@ -44,14 +44,8 @@ def get_server_info(client: Any) -> dict[str, Any]:
 
 
 def collection_stats(collection: Any) -> dict[str, Any]:
-    try:
-        return collection.database.command({"collStats": collection.name})
-    except Exception:
-        return {}
+    return collection.database.command({"collStats": collection.name})
 
 
 def clear_plan_cache(collection: Any) -> None:
-    try:
-        collection.database.command({"planCacheClear": collection.name})
-    except Exception:
-        return
+    collection.database.command({"planCacheClear": collection.name})

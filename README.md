@@ -2,6 +2,8 @@
 
 This repository implements a reproducible MongoDB benchmark lab for evaluating index strategies on a synthetic e-commerce product catalog. It is designed for seminar-style empirical work: seed deterministic datasets, apply specific index strategies, execute explain-based benchmark scenarios, and generate report-friendly artifacts.
 
+The CLI uses Rich for terminal orchestration: connection checks render as panels, seed and index commands render as tables, and benchmark runs show scale sections, progress bars, per-query metric lines, generated-artifact tables, and a completion summary.
+
 ## Quick Start
 
 ```powershell
@@ -13,6 +15,9 @@ python -m mongodb_indexing_lab test-connection
 python -m mongodb_indexing_lab benchmark --profile smoke
 python -m mongodb_indexing_lab visualize --latest
 ```
+
+If the Docker Compose plugin is unavailable, use `docker-compose up -d mongo`.
+The repository helper scripts detect both command variants.
 
 ## Common Commands
 
@@ -30,9 +35,21 @@ PowerShell helpers are also available:
 ```powershell
 .\scripts\run.ps1 setup
 .\scripts\run.ps1 mongo-up
+.\scripts\run.ps1 mongo-benchmark-up
 .\scripts\run.ps1 test
 .\scripts\run.ps1 benchmark smoke
 .\scripts\run.ps1 visualize latest
+```
+
+`mongo-benchmark-up` starts MongoDB with the optional benchmark override
+(2 CPUs, 2 GB RAM). The `seminar` and `full` helper runs record these declared
+limits in the manifest.
+
+MongoDB-backed tests are opt-in:
+
+```powershell
+.\.venv\Scripts\python -m pytest
+.\.venv\Scripts\python -m pytest --run-mongo
 ```
 
 ## Profiles
@@ -52,6 +69,7 @@ artifacts/
   runs/
     2026-06-17_153000_smoke/
       manifest.json
+      analysis/
       raw_explain/
       metrics/
       charts/
@@ -63,12 +81,20 @@ The important outputs are:
 
 - `metrics/results.csv`: normalized raw benchmark rows.
 - `metrics/summary_by_scenario.csv`: medians and scenario-level summaries.
+- `metrics/index_observations.csv`: index build durations and sizes.
+- `analysis/hypothesis_assessment.json`: explicit H1-H4 assessment.
 - `raw_explain/...`: explain JSON for every measured query repetition.
-- `report/summary.md`: generated seminar-oriented summary.
-- `report/dashboard.html`: compact HTML report.
+- `charts/*.png` and `charts/*.svg`: German paper-ready figures.
+- `report/summary.md`: generated German seminar-oriented summary.
+- `report/dashboard.html`: self-contained interactive Plotly dashboard.
+
+The focused matrix contains twelve comparisons, including a common versus
+selective multikey query (`outdoor`/`limited`) and a full versus partial
+`productId` index.
 
 ## Notes
 
-- Visualization generation requires `pandas` and `matplotlib`.
+- Visualization generation requires `pandas`, `matplotlib`, and `plotly`.
 - MongoDB operations require `pymongo` and a running MongoDB instance.
+- Terminal presentation uses `rich` and is installed with the core package dependencies.
 - Large seminar and full runs are intentionally expensive.

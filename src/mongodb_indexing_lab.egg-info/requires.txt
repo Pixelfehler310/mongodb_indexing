@@ -1,8 +1,10 @@
 pymongo>=4.8
+rich>=13.7
 
 [all]
 pandas>=2.2
 matplotlib>=3.9
+plotly>=6.0
 
 [dev]
 pytest>=8.2
@@ -15,3 +17,4 @@ pymongo>=4.8
 [visual]
 pandas>=2.2
 matplotlib>=3.9
+plotly>=6.0

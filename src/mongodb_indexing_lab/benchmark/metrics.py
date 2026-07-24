@@ -4,7 +4,7 @@ from dataclasses import asdict, dataclass, fields
 import csv
 import json
 from pathlib import Path
-from statistics import median
+from statistics import median, quantiles
 from typing import Any
 
 
@@ -30,6 +30,31 @@ class MetricRow:
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+
+@dataclass(frozen=True, slots=True)
+class IndexObservation:
+    run_id: str
+    profile: str
+    scale_name: str
+    document_count: int
+    scenario: str
+    strategy: str
+    index_name: str
+    keys: tuple[tuple[str, int], ...]
+    partial_filter_expression: dict[str, Any] | None
+    build_time_ms: float
+    size_bytes: int
+
+    def to_dict(self) -> dict[str, Any]:
+        payload = asdict(self)
+        payload["keys"] = json.dumps(dict(self.keys), separators=(",", ":"))
+        payload["partial_filter_expression"] = (
+            json.dumps(self.partial_filter_expression, separators=(",", ":"))
+            if self.partial_filter_expression is not None
+            else ""
+        )
+        return payload
 
 
 def write_metric_artifacts(rows: list[MetricRow], metrics_directory: Path) -> dict[str, Path]:
@@ -64,6 +89,27 @@ def write_metric_artifacts(rows: list[MetricRow], metrics_directory: Path) -> di
     }
 
 
+def write_index_observation_artifacts(
+    observations: list[IndexObservation],
+    metrics_directory: Path,
+) -> dict[str, Path]:
+    metrics_directory.mkdir(parents=True, exist_ok=True)
+    csv_path = metrics_directory / "index_observations.csv"
+    json_path = metrics_directory / "index_observations.json"
+    field_names = [item.name for item in fields(IndexObservation)]
+    with csv_path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=field_names)
+        writer.writeheader()
+        for observation in observations:
+            writer.writerow(observation.to_dict())
+    with json_path.open("w", encoding="utf-8") as handle:
+        json.dump([observation.to_dict() for observation in observations], handle, indent=2)
+    return {
+        "index_observations_csv": csv_path,
+        "index_observations_json": json_path,
+    }
+
+
 def build_summary_rows(rows: list[MetricRow]) -> list[dict[str, Any]]:
     grouped: dict[tuple[str, int, str, str], list[MetricRow]] = {}
     for row in rows:
@@ -75,6 +121,15 @@ def build_summary_rows(rows: list[MetricRow]) -> list[dict[str, Any]]:
         scale_name, document_count, scenario, strategy = key
         group_rows = grouped[key]
         median_time = median(item.execution_time_ms for item in group_rows)
+        execution_times = sorted(item.execution_time_ms for item in group_rows)
+        if len(execution_times) == 1:
+            q1_time = q3_time = execution_times[0]
+        else:
+            q1_time, _, q3_time = quantiles(
+                execution_times,
+                n=4,
+                method="inclusive",
+            )
         min_time = min(item.execution_time_ms for item in group_rows)
         max_time = max(item.execution_time_ms for item in group_rows)
         median_docs = median(item.total_docs_examined for item in group_rows)
@@ -91,11 +146,48 @@ def build_summary_rows(rows: list[MetricRow]) -> list[dict[str, Any]]:
                 "median_execution_time_ms": round(median_time, 3),
                 "min_execution_time_ms": round(min_time, 3),
                 "max_execution_time_ms": round(max_time, 3),
+                "q1_execution_time_ms": round(q1_time, 3),
+                "q3_execution_time_ms": round(q3_time, 3),
+                "iqr_execution_time_ms": round(q3_time - q1_time, 3),
                 "median_total_docs_examined": int(median_docs),
                 "median_total_keys_examined": int(median_keys),
                 "median_n_returned": int(median_returned),
                 "docs_examined_per_returned": round(docs_examined_per_returned, 3),
+                "result_hit_rate": round(
+                    median_returned / max(document_count, 1),
+                    6,
+                ),
                 "sort_stage_rate": round(sort_stage_rate, 3),
             }
+        )
+    baselines = {
+        (row["scale_name"], row["document_count"], row["scenario"]): row
+        for row in summaries
+        if row["strategy"] == "baseline_none"
+    }
+    for row in summaries:
+        baseline = baselines.get(
+            (row["scale_name"], row["document_count"], row["scenario"])
+        )
+        row["baseline_execution_time_delta_ms"] = (
+            round(
+                row["median_execution_time_ms"]
+                - baseline["median_execution_time_ms"],
+                3,
+            )
+            if baseline
+            else None
+        )
+        row["baseline_docs_examined_delta"] = (
+            row["median_total_docs_examined"]
+            - baseline["median_total_docs_examined"]
+            if baseline
+            else None
+        )
+        row["baseline_keys_examined_delta"] = (
+            row["median_total_keys_examined"]
+            - baseline["median_total_keys_examined"]
+            if baseline
+            else None
         )
     return summaries

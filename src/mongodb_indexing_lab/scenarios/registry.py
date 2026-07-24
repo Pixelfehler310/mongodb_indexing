@@ -1,18 +1,20 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Callable
 
 from mongodb_indexing_lab.scenarios.queries import (
     PreparedQuery,
+    ScenarioContext,
     active_product_lookup,
     shop_filter_sort,
     standard_category_filter,
     tag_search,
+    tag_search_selective,
 )
 
 
-ScenarioBuilder = Callable[[Any | None], PreparedQuery]
+ScenarioBuilder = Callable[[ScenarioContext], PreparedQuery]
 
 
 @dataclass(frozen=True, slots=True)
@@ -22,12 +24,12 @@ class QueryScenario:
     compatible_strategies: tuple[str, ...]
     builder: ScenarioBuilder
 
-    def build(self, collection: Any | None = None) -> PreparedQuery:
-        return self.builder(collection)
+    def build(self, context: ScenarioContext | None = None) -> PreparedQuery:
+        return self.builder(context or ScenarioContext())
 
 
 def _no_collection(builder: Callable[[], PreparedQuery]) -> ScenarioBuilder:
-    def wrapper(_: Any | None = None) -> PreparedQuery:
+    def wrapper(_: ScenarioContext) -> PreparedQuery:
         return builder()
 
     return wrapper
@@ -57,10 +59,20 @@ def _build_registry() -> dict[str, QueryScenario]:
             compatible_strategies=("baseline_none", "multikey_tags"),
             builder=_no_collection(tag_search),
         ),
+        "tag_search_selective": QueryScenario(
+            name="tag_search_selective",
+            description="Find all products tagged with the more selective limited tag.",
+            compatible_strategies=("baseline_none", "multikey_tags"),
+            builder=_no_collection(tag_search_selective),
+        ),
         "active_product_lookup": QueryScenario(
             name="active_product_lookup",
             description="Look up one active product by productId while preserving partial-index eligibility.",
-            compatible_strategies=("baseline_none", "partial_product_active"),
+            compatible_strategies=(
+                "baseline_none",
+                "full_product_id",
+                "partial_product_active",
+            ),
             builder=active_product_lookup,
         ),
     }

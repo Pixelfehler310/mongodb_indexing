@@ -160,7 +160,8 @@ Not every scenario needs every strategy. Running only meaningful pairs keeps out
 | `standard_category_filter` | `baseline_none`, `single_category` |
 | `shop_filter_sort` | `baseline_none`, `compound_bad_sort_first`, `compound_esr` |
 | `tag_search` | `baseline_none`, `multikey_tags` |
-| `active_product_lookup` | `baseline_none`, `partial_product_active` |
+| `tag_search_selective` | `baseline_none`, `multikey_tags` |
+| `active_product_lookup` | `baseline_none`, `full_product_id`, `partial_product_active` |
 
 Optional expanded mode can run every scenario against every strategy for exploration, but the default seminar run should stay focused on the comparisons that answer the use cases.
 

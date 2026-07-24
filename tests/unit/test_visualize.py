@@ -1,4 +1,5 @@
 from pathlib import Path
+import re
 import shutil
 
 import pytest
@@ -26,7 +27,17 @@ def test_chart_generator_writes_non_empty_outputs(tmp_path: Path) -> None:
 
     outputs = generate_visual_report(run_directory)
 
-    assert outputs["execution_time_chart"].exists()
+    assert outputs["laufzeit_uebersicht_png"].exists()
+    assert outputs["laufzeit_uebersicht_svg"].exists()
     assert outputs["dashboard_html"].exists()
     assert outputs["summary_markdown"].exists()
-    assert outputs["execution_time_chart"].stat().st_size > 0
+    assert outputs["hypothesis_assessment_json"].exists()
+    assert outputs["laufzeit_uebersicht_png"].stat().st_size > 0
+    dashboard_html = outputs["dashboard_html"].read_text(encoding="utf-8")
+    assert 'lang="de"' in dashboard_html
+    assert "Hypothesenbewertung" in dashboard_html
+    assert "Run-Konfiguration und Reproduzierbarkeit" in dashboard_html
+    assert "Zufallsseed" in dashboard_html
+    assert "Abbildung laufzeit uebersicht" in dashboard_html
+    assert "Indexbeobachtungen (CSV)" not in dashboard_html
+    assert re.search(r'<script[^>]+src=["\']https?://', dashboard_html) is None

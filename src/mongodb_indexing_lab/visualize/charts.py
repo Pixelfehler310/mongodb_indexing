@@ -1,348 +1,468 @@
 from __future__ import annotations
 
 import importlib
+import os
 from pathlib import Path
+import tempfile
+from typing import Any
+
+from mongodb_indexing_lab.benchmark.analysis import AnalysisResult, analyze_run
 
 
-SCALE_ORDER = {
-    "tiny": 0,
-    "small": 1,
-    "medium": 2,
-    "large": 3,
+SCALE_ORDER = {"tiny": 0, "small": 1, "medium": 2, "large": 3}
+SCENARIO_ORDER = {
+    "standard_category_filter": 0,
+    "shop_filter_sort": 1,
+    "tag_search": 2,
+    "tag_search_selective": 3,
+    "active_product_lookup": 4,
 }
-
 SCENARIO_TITLES = {
-    "standard_category_filter": "Scenario A: Standard Category Filter",
-    "shop_filter_sort": "Scenario B: Shop Filter and Sort",
-    "tag_search": "Scenario C: Tag Search",
-    "active_product_lookup": "Scenario D: Active Product Lookup",
+    "standard_category_filter": "A: Kategoriefilter",
+    "shop_filter_sort": "B: Shopfilter und Sortierung",
+    "tag_search": "C1: Häufiges Tag „outdoor“",
+    "tag_search_selective": "C2: Selektiveres Tag „limited“",
+    "active_product_lookup": "D: Aktives Produkt per ID",
 }
-
-
+STRATEGY_LABELS = {
+    "baseline_none": "Baseline (kein Index)",
+    "single_category": "Single Field",
+    "compound_bad_sort_first": "Compound (Sort zuerst)",
+    "compound_esr": "Compound (ESR)",
+    "multikey_tags": "Multikey",
+    "full_product_id": "Vollständiger Index",
+    "partial_product_active": "Partial Index",
+}
 STRATEGY_COLORS = {
-    "baseline_none": "#7f7f7f",
-    "single_category": "#1f77b4",
-    "compound_bad_sort_first": "#ff7f0e",
-    "compound_esr": "#2ca02c",
-    "multikey_tags": "#9467bd",
-    "partial_product_active": "#17becf",
+    "baseline_none": "#6B7280",
+    "single_category": "#0072B2",
+    "compound_bad_sort_first": "#D55E00",
+    "compound_esr": "#009E73",
+    "multikey_tags": "#8E5BB7",
+    "full_product_id": "#56B4E9",
+    "partial_product_active": "#009E73",
 }
 
 
-def generate_charts(run_directory: Path) -> dict[str, Path]:
+def generate_charts(
+    run_directory: Path,
+    analysis: AnalysisResult | None = None,
+) -> dict[str, Path]:
     pandas, pyplot = _require_visual_dependencies()
-    metrics_path = run_directory / "metrics" / "results.csv"
-    if not metrics_path.exists():
-        raise RuntimeError(f"Metrics file not found: {metrics_path}")
-    dataframe = pandas.read_csv(metrics_path)
-    if dataframe.empty:
-        raise RuntimeError(f"Metrics file is empty: {metrics_path}")
+    analysis = analysis or analyze_run(run_directory)
+    frame = pandas.DataFrame(analysis.summary_rows)
+    if frame.empty:
+        raise RuntimeError("Keine aggregierten Metriken für die Visualisierung vorhanden.")
+    frame["scale_order"] = frame["scale_name"].map(SCALE_ORDER).fillna(999)
+    frame["scenario_order"] = frame["scenario"].map(SCENARIO_ORDER).fillna(999)
+    frame = frame.sort_values(["scenario_order", "scale_order", "strategy"])
 
     charts_dir = run_directory / "charts"
     charts_dir.mkdir(parents=True, exist_ok=True)
-    chart_paths = {
-        "execution_time_chart": charts_dir / "execution_time_by_scale.png",
-        "docs_ratio_chart": charts_dir / "docs_examined_ratio.png",
-        "keys_examined_chart": charts_dir / "keys_examined_by_strategy.png",
-        "sort_stage_heatmap_chart": charts_dir / "sort_stage_heatmap.png",
-        "partial_index_chart": charts_dir / "partial_index_evidence.png",
+    outputs: dict[str, Path] = {}
+    figures = {
+        "laufzeit_uebersicht": _execution_overview(pyplot, frame),
+        "single_field_effizienz": _single_field_figure(pyplot, frame),
+        "esr_vergleich": _esr_figure(pyplot, frame),
+        "multikey_selektivitaet": _multikey_figure(
+            pyplot,
+            frame,
+            _observed_tag_prevalence(analysis),
+        ),
+        "partial_index_vergleich": _partial_figure(
+            pyplot,
+            pandas,
+            frame,
+            analysis,
+        ),
     }
+    for name, figure in figures.items():
+        png_path = charts_dir / f"{name}.png"
+        svg_path = charts_dir / f"{name}.svg"
+        figure.savefig(png_path, dpi=300, bbox_inches="tight", facecolor="white")
+        figure.savefig(svg_path, bbox_inches="tight", facecolor="white")
+        pyplot.close(figure)
+        outputs[f"{name}_png"] = png_path
+        outputs[f"{name}_svg"] = svg_path
+    return outputs
 
-    summary = (
-        dataframe.groupby(["scenario", "strategy", "scale_name", "document_count"], dropna=False)
-        .agg(
-            execution_time_ms=("execution_time_ms", "median"),
-            total_docs_examined=("total_docs_examined", "median"),
-            total_keys_examined=("total_keys_examined", "median"),
-            n_returned=("n_returned", "median"),
-            has_sort_stage=("has_sort_stage", "mean"),
+
+def _execution_overview(pyplot, frame):
+    scenarios = list(frame["scenario"].drop_duplicates())
+    figure, axes = pyplot.subplots(2, 3, figsize=(14, 8), squeeze=False)
+    for axis, scenario in zip(axes.flatten(), scenarios):
+        scenario_frame = frame[frame["scenario"] == scenario]
+        _line_chart(
+            axis,
+            scenario_frame,
+            "median_execution_time_ms",
+            "Median der Ausführungszeit (ms)",
+            error_columns=("q1_execution_time_ms", "q3_execution_time_ms"),
         )
-        .reset_index()
+        axis.set_title(SCENARIO_TITLES.get(scenario, scenario))
+    for axis in axes.flatten()[len(scenarios):]:
+        axis.axis("off")
+    figure.suptitle(
+        "Ausführungszeit nach Datenmenge und Indexstrategie",
+        fontsize=16,
+        fontweight="bold",
     )
-    summary["scale_order"] = summary["scale_name"].map(SCALE_ORDER).fillna(999)
-    summary = summary.sort_values(["scenario", "scale_order", "strategy", "document_count"])
-    summary["docs_examined_per_returned"] = summary["total_docs_examined"] / summary["n_returned"].clip(lower=1)
-    summary["execution_time_ms_plot"] = summary["execution_time_ms"].clip(lower=0.1)
-
-    _execution_time_chart(pyplot, summary, chart_paths["execution_time_chart"])
-    _docs_ratio_chart(pyplot, summary, chart_paths["docs_ratio_chart"])
-    _keys_examined_chart(pyplot, summary, chart_paths["keys_examined_chart"])
-    _sort_stage_heatmap(pyplot, summary, chart_paths["sort_stage_heatmap_chart"])
-    _partial_index_chart(pyplot, summary, chart_paths["partial_index_chart"])
-    return chart_paths
-
-
-def _execution_time_chart(pyplot, summary, output_path: Path) -> None:
-    scenarios = list(summary["scenario"].drop_duplicates())
-    figure, axes = pyplot.subplots(len(scenarios), 1, figsize=(10, 4 * max(len(scenarios), 1)), squeeze=False)
-    for axis, scenario in zip(axes.flatten(), scenarios):
-        scenario_frame = summary[summary["scenario"] == scenario]
-        for strategy in scenario_frame["strategy"].drop_duplicates():
-            strategy_frame = scenario_frame[scenario_frame["strategy"] == strategy].sort_values("document_count")
-            axis.plot(
-                strategy_frame["document_count"],
-                strategy_frame["execution_time_ms_plot"],
-                marker="o",
-                label=strategy,
-                color=STRATEGY_COLORS.get(strategy),
-            )
-            for _, row in strategy_frame.iterrows():
-                label = _format_milliseconds(row["execution_time_ms"])
-                axis.annotate(
-                    label,
-                    (row["document_count"], row["execution_time_ms_plot"]),
-                    textcoords="offset points",
-                    xytext=(0, 6),
-                    ha="center",
-                    fontsize=8,
-                    color=STRATEGY_COLORS.get(strategy, "#444444"),
-                )
-        axis.set_title(f"{SCENARIO_TITLES.get(scenario, scenario)}: Execution Time by Scale")
-        axis.set_xlabel("Document count")
-        axis.set_ylabel("Median execution time (ms)")
-        axis.set_yscale("log")
-        _apply_axis_headroom(
-            axis,
-            scenario_frame["execution_time_ms_plot"].tolist(),
-            log_scale=True,
-        )
-        axis.legend()
-        axis.grid(alpha=0.3)
-        axis.text(
-            0.99,
-            0.02,
-            "Values below 1 ms are plotted at 0.1 and labeled '<1 ms'.",
-            transform=axis.transAxes,
-            ha="right",
-            va="bottom",
-            fontsize=8,
-            color="#555555",
-        )
     figure.tight_layout()
-    figure.savefig(output_path, dpi=150)
-    pyplot.close(figure)
+    return figure
 
 
-def _docs_ratio_chart(pyplot, summary, output_path: Path) -> None:
-    scenarios = list(summary["scenario"].drop_duplicates())
-    figure, axes = pyplot.subplots(len(scenarios), 1, figsize=(12, 4 * max(len(scenarios), 1)), squeeze=False)
-    for axis, scenario in zip(axes.flatten(), scenarios):
-        scenario_frame = summary[summary["scenario"] == scenario]
-        _grouped_bar_chart(
-            pyplot,
-            axis,
-            scenario_frame,
-            value_column="docs_examined_per_returned",
-            title=f"{SCENARIO_TITLES.get(scenario, scenario)}: Documents Examined per Returned Document",
-            ylabel="Median docs examined / returned",
-            log_scale=scenario == "active_product_lookup",
-        )
-    figure.tight_layout()
-    figure.savefig(output_path, dpi=150)
-    pyplot.close(figure)
-
-
-def _keys_examined_chart(pyplot, summary, output_path: Path) -> None:
-    scenarios = list(summary["scenario"].drop_duplicates())
-    figure, axes = pyplot.subplots(len(scenarios), 1, figsize=(10, 4 * max(len(scenarios), 1)), squeeze=False)
-    for axis, scenario in zip(axes.flatten(), scenarios):
-        scenario_frame = summary[summary["scenario"] == scenario]
-        _grouped_bar_chart(
-            pyplot,
-            axis,
-            scenario_frame,
-            value_column="total_keys_examined",
-            title=f"{SCENARIO_TITLES.get(scenario, scenario)}: Keys Examined by Strategy and Scale",
-            ylabel="Median keys examined",
-        )
-    figure.tight_layout()
-    figure.savefig(output_path, dpi=150)
-    pyplot.close(figure)
-
-
-def _sort_stage_heatmap(pyplot, summary, output_path: Path) -> None:
-    scenario_frame = summary[summary["scenario"] == "shop_filter_sort"]
-    if scenario_frame.empty:
-        raise RuntimeError("No Scenario B rows available for sort-stage heatmap generation.")
-    pivot = scenario_frame.pivot(index="strategy", columns="scale_name", values="has_sort_stage").fillna(0.0)
-    figure, axis = pyplot.subplots(figsize=(8, 4))
-    image = axis.imshow(pivot.values, cmap="YlOrRd", vmin=0.0, vmax=1.0)
-    axis.set_xticks(range(len(pivot.columns)))
-    axis.set_xticklabels(list(pivot.columns))
-    axis.set_yticks(range(len(pivot.index)))
-    axis.set_yticklabels(list(pivot.index))
-    axis.set_title("Scenario B: Sort Stage Rate")
-    for row_index, strategy_name in enumerate(pivot.index):
-        for column_index, scale_name in enumerate(pivot.columns):
-            value = pivot.loc[strategy_name, scale_name]
-            axis.text(column_index, row_index, f"{value:.0%}", ha="center", va="center", color="#1a1a1a")
-    figure.colorbar(image, ax=axis, label="Rate")
-    figure.tight_layout()
-    figure.savefig(output_path, dpi=150)
-    pyplot.close(figure)
-
-
-def _partial_index_chart(pyplot, summary, output_path: Path) -> None:
-    scenario_frame = summary[summary["scenario"] == "active_product_lookup"].sort_values("strategy")
-    if scenario_frame.empty:
-        raise RuntimeError("No Scenario D rows available for partial-index evidence chart generation.")
-    figure, axes = pyplot.subplots(1, 2, figsize=(14, 5))
-    _grouped_bar_chart(
-        pyplot,
+def _single_field_figure(pyplot, frame):
+    scenario_frame = frame[frame["scenario"] == "standard_category_filter"]
+    figure, axes = pyplot.subplots(1, 2, figsize=(12, 4.5))
+    _line_chart(
         axes[0],
         scenario_frame,
-        value_column="total_docs_examined",
-        title="Scenario D: Documents Examined",
-        ylabel="Median docs examined",
-        log_scale=True,
+        "median_execution_time_ms",
+        "Median der Ausführungszeit (ms)",
+        error_columns=("q1_execution_time_ms", "q3_execution_time_ms"),
     )
-    _grouped_bar_chart(
-        pyplot,
+    _line_chart(
         axes[1],
         scenario_frame,
-        value_column="total_keys_examined",
-        title="Scenario D: Keys Examined",
-        ylabel="Median keys examined",
+        "docs_examined_per_returned",
+        "Untersuchte Dokumente pro Ergebnis",
     )
-    figure.suptitle("Partial Index Evidence by Scale")
+    axes[0].set_title("Zeitverhalten")
+    axes[1].set_title("Strukturelle Effizienz")
+    figure.suptitle("H1 – Wirkung des Single-Field-Indexes", fontsize=15, fontweight="bold")
     figure.tight_layout()
-    figure.savefig(output_path, dpi=150)
-    pyplot.close(figure)
+    return figure
 
 
-def _grouped_bar_chart(
-    pyplot,
+def _esr_figure(pyplot, frame):
+    scenario_frame = frame[frame["scenario"] == "shop_filter_sort"]
+    figure, axes = pyplot.subplots(1, 3, figsize=(16, 4.8))
+    for axis, column, label in (
+        (axes[0], "median_execution_time_ms", "Median der Zeit (ms)"),
+        (axes[1], "median_total_docs_examined", "Untersuchte Dokumente"),
+        (axes[2], "median_total_keys_examined", "Untersuchte Indexschlüssel"),
+    ):
+        _line_chart(
+            axis,
+            scenario_frame,
+            column,
+            label,
+            error_columns=(
+                ("q1_execution_time_ms", "q3_execution_time_ms")
+                if column == "median_execution_time_ms"
+                else None
+            ),
+        )
+    axes[0].set_title("Laufzeit")
+    axes[1].set_title("Dokumentarbeit")
+    axes[2].set_title("Indexarbeit")
+    figure.suptitle("H2 – Compound-Index und ESR-Reihenfolge", fontsize=15, fontweight="bold")
+    figure.tight_layout()
+    return figure
+
+
+def _multikey_figure(pyplot, frame, prevalence_by_scenario):
+    scenarios = ["tag_search", "tag_search_selective"]
+    selected = frame[frame["scenario"].isin(scenarios)]
+    largest_rows = _largest_scale_rows(selected)
+    figure, axes = pyplot.subplots(1, 2, figsize=(13, 4.8))
+    _variant_bars(
+        axes[0],
+        largest_rows,
+        "median_execution_time_ms",
+        "Median der Ausführungszeit (ms)",
+        prevalence_by_scenario,
+    )
+    _variant_bars(
+        axes[1],
+        largest_rows,
+        "docs_examined_per_returned",
+        "Untersuchte Dokumente pro Ergebnis",
+        prevalence_by_scenario,
+    )
+    axes[0].set_title("Zeitlicher Effekt")
+    axes[1].set_title("Struktureller Effekt")
+    figure.suptitle(
+        "H3 – Multikey-Index im Selektivitätsvergleich",
+        fontsize=15,
+        fontweight="bold",
+    )
+    figure.tight_layout()
+    return figure
+
+
+def _partial_figure(pyplot, pandas, frame, analysis: AnalysisResult):
+    scenario_frame = frame[frame["scenario"] == "active_product_lookup"]
+    largest_rows = _largest_scale_rows(scenario_frame)
+    observations = pandas.DataFrame([item.to_dict() for item in analysis.index_observations])
+    figure, axes = pyplot.subplots(1, 3, figsize=(16, 4.8))
+    _strategy_bars(
+        axes[0],
+        largest_rows,
+        "median_total_docs_examined",
+        "Untersuchte Dokumente",
+        log_scale=True,
+    )
+    if observations.empty:
+        _missing_panel(axes[1], "Indexgröße nicht erhoben")
+        _missing_panel(axes[2], "Erstellungsdauer nicht erhoben")
+    else:
+        relevant = observations[
+            observations["strategy"].isin(["full_product_id", "partial_product_active"])
+        ]
+        if relevant.empty:
+            _missing_panel(axes[1], "Vergleichsindizes nicht erhoben")
+            _missing_panel(axes[2], "Vergleichsindizes nicht erhoben")
+        else:
+            largest_count = relevant["document_count"].max()
+            relevant = relevant[relevant["document_count"] == largest_count]
+            grouped = (
+                relevant.groupby("strategy", as_index=False)
+                .agg(size_bytes=("size_bytes", "median"), build_time_ms=("build_time_ms", "median"))
+            )
+            grouped["size_mib"] = grouped["size_bytes"] / (1024 * 1024)
+            _strategy_bars(axes[1], grouped, "size_mib", "Indexgröße (MiB)")
+            _strategy_bars(
+                axes[2],
+                grouped,
+                "build_time_ms",
+                "Median der Erstellungsdauer (ms)",
+            )
+    axes[0].set_title("Query-Arbeit")
+    axes[1].set_title("Speicherbedarf")
+    axes[2].set_title("Indexaufbau")
+    figure.suptitle(
+        "H4 – Vollständiger und partieller productId-Index",
+        fontsize=15,
+        fontweight="bold",
+    )
+    figure.tight_layout()
+    return figure
+
+
+def _line_chart(
     axis,
-    scenario_frame,
-    *,
+    frame,
     value_column: str,
-    title: str,
     ylabel: str,
+    *,
+    error_columns: tuple[str, str] | None = None,
+) -> None:
+    if frame.empty:
+        _missing_panel(axis, "Keine Messdaten")
+        return
+    for strategy in frame["strategy"].drop_duplicates():
+        rows = frame[frame["strategy"] == strategy].sort_values("document_count")
+        x = rows["document_count"].to_numpy(dtype=float)
+        y = rows[value_column].to_numpy(dtype=float)
+        plotted_y = (
+            [max(value, 0.1) for value in y]
+            if value_column == "median_execution_time_ms"
+            else y
+        )
+        color = STRATEGY_COLORS.get(strategy, "#333333")
+        axis.plot(
+            x,
+            plotted_y,
+            marker="o",
+            linewidth=2,
+            color=color,
+            label=STRATEGY_LABELS.get(strategy, strategy),
+        )
+        if error_columns and all(column in rows for column in error_columns):
+            lower = rows[error_columns[0]].to_numpy(dtype=float)
+            upper = rows[error_columns[1]].to_numpy(dtype=float)
+            if value_column == "median_execution_time_ms":
+                lower = [max(value, 0.1) for value in lower]
+                upper = [max(value, 0.1) for value in upper]
+            axis.fill_between(x, lower, upper, color=color, alpha=0.15)
+    axis.set_xlabel("Dokumentanzahl")
+    axis.set_ylabel(ylabel)
+    axis.grid(alpha=0.25)
+    axis.legend(fontsize=8)
+    _use_log_if_needed(axis, frame[value_column].tolist())
+
+
+def _variant_bars(
+    axis,
+    frame,
+    value_column: str,
+    ylabel: str,
+    prevalence_by_scenario: dict[str, float],
+) -> None:
+    if frame.empty:
+        _missing_panel(axis, "Selektivitätsvergleich nicht erhoben")
+        return
+    variants = ["tag_search", "tag_search_selective"]
+    labels = []
+    for scenario, name, qualifier in (
+        ("tag_search", "outdoor", "häufig"),
+        ("tag_search_selective", "limited", "selektiver"),
+    ):
+        baseline = frame[
+            (frame["scenario"] == scenario)
+            & (frame["strategy"] == "baseline_none")
+        ]
+        fallback_prevalence = (
+            float(baseline.iloc[0]["median_n_returned"])
+            / float(baseline.iloc[0]["document_count"])
+            if not baseline.empty
+            else 0.0
+        )
+        prevalence = prevalence_by_scenario.get(scenario, fallback_prevalence)
+        labels.append(f"{name}\n({qualifier}, {prevalence:.1%})")
+    strategies = ["baseline_none", "multikey_tags"]
+    width = 0.34
+    for index, strategy in enumerate(strategies):
+        raw_values = []
+        strategy_rows = []
+        for scenario in variants:
+            rows = frame[(frame["scenario"] == scenario) & (frame["strategy"] == strategy)]
+            strategy_rows.append(rows)
+            raw_values.append(float(rows.iloc[0][value_column]) if not rows.empty else 0.0)
+        values = (
+            [max(value, 0.1) for value in raw_values]
+            if value_column == "median_execution_time_ms"
+            else raw_values
+        )
+        positions = [item + (index - 0.5) * width for item in range(len(variants))]
+        bars = axis.bar(
+            positions,
+            values,
+            width,
+            label=STRATEGY_LABELS[strategy],
+            color=STRATEGY_COLORS[strategy],
+            yerr=(
+                [
+                    [
+                        max(
+                            raw_value
+                            - float(rows.iloc[0]["q1_execution_time_ms"]),
+                            0,
+                        )
+                        if not rows.empty
+                        else 0
+                        for rows, raw_value in zip(strategy_rows, raw_values)
+                    ],
+                    [
+                        max(
+                            float(rows.iloc[0]["q3_execution_time_ms"])
+                            - raw_value,
+                            0,
+                        )
+                        if not rows.empty
+                        else 0
+                        for rows, raw_value in zip(strategy_rows, raw_values)
+                    ],
+                ]
+                if value_column == "median_execution_time_ms"
+                else None
+            ),
+            capsize=3 if value_column == "median_execution_time_ms" else 0,
+        )
+        if value_column == "median_execution_time_ms":
+            for bar, raw_value in zip(bars, raw_values):
+                if raw_value < 1:
+                    axis.text(
+                        bar.get_x() + bar.get_width() / 2,
+                        bar.get_height(),
+                        "<1 ms",
+                        ha="center",
+                        va="bottom",
+                        fontsize=8,
+                    )
+    axis.set_xticks(range(len(variants)), labels)
+    axis.set_ylabel(ylabel)
+    axis.grid(axis="y", alpha=0.25)
+    axis.legend(fontsize=8)
+    _use_log_if_needed(axis, frame[value_column].tolist())
+
+
+def _observed_tag_prevalence(analysis: AnalysisResult) -> dict[str, float]:
+    seed_summaries = analysis.manifest.get("seed_summaries", {})
+    if not seed_summaries:
+        return {}
+    largest = max(
+        seed_summaries.values(),
+        key=lambda summary: int(summary.get("document_count", 0)),
+    )
+    document_count = max(int(largest.get("document_count", 0)), 1)
+    tag_counts = largest.get("tag_counts", {})
+    return {
+        "tag_search": int(tag_counts.get("outdoor", 0)) / document_count,
+        "tag_search_selective": int(tag_counts.get("limited", 0)) / document_count,
+    }
+
+
+def _strategy_bars(
+    axis,
+    frame,
+    value_column: str,
+    ylabel: str,
+    *,
     log_scale: bool = False,
 ) -> None:
-    scales = list(scenario_frame.sort_values("scale_order")["scale_name"].drop_duplicates())
-    strategies = list(scenario_frame["strategy"].drop_duplicates())
-    positions = list(range(len(scales)))
-    width = 0.8 / max(len(strategies), 1)
-
-    for strategy_index, strategy in enumerate(strategies):
-        strategy_frame = (
-            scenario_frame[scenario_frame["strategy"] == strategy]
-            .set_index("scale_name")
-            .reindex(scales)
-        )
-        values = strategy_frame[value_column].tolist()
-        offset = (strategy_index - (len(strategies) - 1) / 2) * width
-        x_positions = [position + offset for position in positions]
-        bars = axis.bar(
-            x_positions,
-            values,
-            width=width,
-            label=strategy,
-            color=STRATEGY_COLORS.get(strategy, "#444444"),
-        )
-        y_max = max(float(value) for value in values) if values else 0.0
-        text_height = max(y_max * 0.02, 0.2)
-        for bar, value in zip(bars, values):
-            numeric_value = float(value)
-            if value_column == "docs_examined_per_returned":
-                label = _format_ratio(numeric_value)
-            else:
-                label = _format_integer(numeric_value)
-
-            if numeric_value == 0.0:
-                axis.text(
-                    bar.get_x() + bar.get_width() / 2,
-                    text_height,
-                    label,
-                    ha="center",
-                    va="bottom",
-                    fontsize=8,
-                    color="#555555",
-                    rotation=90 if len(scales) > 2 else 0,
-                )
-                continue
-
-            if log_scale:
-                label_y = numeric_value * 1.08
-            else:
-                label_y = numeric_value + text_height
-
-            axis.text(
-                bar.get_x() + bar.get_width() / 2,
-                label_y,
-                label,
-                ha="center",
-                va="bottom",
-                fontsize=8,
-                color="#333333",
-                rotation=90 if len(scales) > 2 else 0,
-            )
-
-    axis.set_xticks(positions)
-    axis.set_xticklabels(scales)
-    axis.set_title(title)
+    if frame.empty:
+        _missing_panel(axis, "Keine Messdaten")
+        return
+    strategies = list(frame["strategy"])
+    values = [float(value) for value in frame[value_column]]
+    axis.bar(
+        range(len(strategies)),
+        values,
+        color=[STRATEGY_COLORS.get(strategy, "#333333") for strategy in strategies],
+    )
+    axis.set_xticks(
+        range(len(strategies)),
+        [STRATEGY_LABELS.get(strategy, strategy) for strategy in strategies],
+        rotation=12,
+        ha="right",
+    )
     axis.set_ylabel(ylabel)
-    axis.set_xlabel("Scale")
-    axis.grid(axis="y", alpha=0.3)
-    axis.legend()
+    axis.grid(axis="y", alpha=0.25)
     if log_scale:
+        _use_log_if_needed(axis, values)
+
+
+def _largest_scale_rows(frame):
+    if frame.empty:
+        return frame
+    return frame[frame["document_count"] == frame["document_count"].max()]
+
+
+def _use_log_if_needed(axis, values: list[float]) -> None:
+    positive = [float(value) for value in values if float(value) > 0]
+    if positive and max(positive) / min(positive) >= 100:
         axis.set_yscale("log")
-    values_for_limits = [float(value) for value in scenario_frame[value_column].tolist()]
-    _apply_axis_headroom(axis, values_for_limits, log_scale=log_scale)
+        axis.text(
+            0.99,
+            0.97,
+            "logarithmische Skala",
+            transform=axis.transAxes,
+            ha="right",
+            va="top",
+            fontsize=7,
+            color="#555555",
+        )
 
 
-def _format_milliseconds(value: float) -> str:
-    if float(value) < 1.0:
-        return "<1 ms"
-    if float(value).is_integer():
-        return f"{int(value)} ms"
-    return f"{value:.1f} ms"
+def _missing_panel(axis, message: str) -> None:
+    axis.text(0.5, 0.5, message, ha="center", va="center", transform=axis.transAxes)
+    axis.set_xticks([])
+    axis.set_yticks([])
 
 
-def _format_integer(value: float) -> str:
-    if float(value).is_integer():
-        return f"{int(value):,}"
-    return f"{value:,.1f}"
-
-
-def _format_ratio(value: float) -> str:
-    if value >= 100:
-        return f"{value:,.0f}"
-    if value >= 10:
-        return f"{value:.1f}"
-    return f"{value:.2f}"
-
-
-def _apply_axis_headroom(axis, values: list[float], *, log_scale: bool) -> None:
-    finite_values = [float(value) for value in values if float(value) >= 0.0]
-    if not finite_values:
-        return
-
-    maximum = max(finite_values)
-    if maximum <= 0.0:
-        axis.set_ylim(0.0, 1.0)
-        return
-
-    if log_scale:
-        positive_values = [value for value in finite_values if value > 0.0]
-        minimum = min(positive_values) if positive_values else 0.1
-        lower = max(minimum / 2.0, 0.1)
-        upper = maximum * 3.0
-        axis.set_ylim(lower, upper)
-        return
-
-    upper = maximum * 1.25 + max(maximum * 0.05, 0.5)
-    axis.set_ylim(0.0, upper)
-
-
-def _require_visual_dependencies():
+def _require_visual_dependencies() -> tuple[Any, Any]:
+    os.environ.setdefault(
+        "MPLCONFIGDIR",
+        str(Path(tempfile.gettempdir()) / "mongodb-indexing-matplotlib"),
+    )
     try:
         pandas = importlib.import_module("pandas")
         pyplot = importlib.import_module("matplotlib.pyplot")
     except ImportError as exc:  # pragma: no cover - depends on environment
         raise RuntimeError(
-            "Visualization dependencies are missing. Install them with pip install -e .[visual] "
-            "or pip install -e .[all]."
+            "Visualisierungsabhängigkeiten fehlen. Installiere pip install -e .[visual] "
+            "oder pip install -e .[all]."
         ) from exc
     return pandas, pyplot

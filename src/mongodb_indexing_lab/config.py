@@ -20,6 +20,8 @@ class Settings:
     default_profile: str = "smoke"
     mongo_connect_timeout_ms: int = 3000
     mongo_server_selection_timeout_ms: int = 3000
+    docker_cpu_limit: float | None = None
+    docker_memory_limit_mb: int | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -77,6 +79,8 @@ def _normalize_env_keys(values: dict[str, str]) -> dict[str, str]:
         "MONGODB_INDEXING_DEFAULT_PROFILE": "default_profile",
         "MONGODB_INDEXING_MONGO_CONNECT_TIMEOUT_MS": "mongo_connect_timeout_ms",
         "MONGODB_INDEXING_MONGO_SERVER_SELECTION_TIMEOUT_MS": "mongo_server_selection_timeout_ms",
+        "MONGODB_INDEXING_DOCKER_CPU_LIMIT": "docker_cpu_limit",
+        "MONGODB_INDEXING_DOCKER_MEMORY_LIMIT_MB": "docker_memory_limit_mb",
         "mongo_uri": "mongo_uri",
         "database_name": "database_name",
         "collection_name": "collection_name",
@@ -86,6 +90,8 @@ def _normalize_env_keys(values: dict[str, str]) -> dict[str, str]:
         "default_profile": "default_profile",
         "mongo_connect_timeout_ms": "mongo_connect_timeout_ms",
         "mongo_server_selection_timeout_ms": "mongo_server_selection_timeout_ms",
+        "docker_cpu_limit": "docker_cpu_limit",
+        "docker_memory_limit_mb": "docker_memory_limit_mb",
     }
     normalized: dict[str, str] = {}
     for key, value in values.items():
@@ -104,6 +110,14 @@ def _coerce_settings(values: dict[str, Any]) -> dict[str, Any]:
         "mongo_server_selection_timeout_ms",
     ):
         coerced[field_name] = int(coerced[field_name])
+    if coerced.get("docker_cpu_limit") not in (None, ""):
+        coerced["docker_cpu_limit"] = float(coerced["docker_cpu_limit"])
+    else:
+        coerced["docker_cpu_limit"] = None
+    if coerced.get("docker_memory_limit_mb") not in (None, ""):
+        coerced["docker_memory_limit_mb"] = int(coerced["docker_memory_limit_mb"])
+    else:
+        coerced["docker_memory_limit_mb"] = None
     return coerced
 
 

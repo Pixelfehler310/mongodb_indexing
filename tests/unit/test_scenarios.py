@@ -1,4 +1,10 @@
-from mongodb_indexing_lab.scenarios.queries import shop_filter_sort, standard_category_filter, tag_search
+from mongodb_indexing_lab.scenarios.queries import (
+    ScenarioContext,
+    shop_filter_sort,
+    standard_category_filter,
+    tag_search,
+    tag_search_selective,
+)
 from mongodb_indexing_lab.scenarios.registry import get_scenario
 
 
@@ -22,12 +28,16 @@ def test_tag_search_query_shape() -> None:
     assert query.filter == {"tags": "outdoor"}
 
 
-def test_active_product_lookup_only_selects_active_product_ids() -> None:
-    class CollectionStub:
-        def find_one(self, filter, sort, projection):
-            assert filter == {"isActive": True}
-            return {"productId": "abc-123"}
+def test_selective_tag_search_uses_less_common_tag() -> None:
+    query = tag_search_selective()
 
-    query = get_scenario("active_product_lookup").build(CollectionStub())
+    assert query.filter == {"tags": "limited"}
+
+
+def test_active_product_lookup_uses_pre_resolved_active_product_id() -> None:
+    context = ScenarioContext(active_product_id="abc-123")
+    scenario = get_scenario("active_product_lookup")
+    query = scenario.build(context)
 
     assert query.filter == {"productId": "abc-123", "isActive": True}
+    assert "full_product_id" in scenario.compatible_strategies

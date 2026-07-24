@@ -1,6 +1,12 @@
 from pathlib import Path
 
-from mongodb_indexing_lab.benchmark.metrics import MetricRow, build_summary_rows, write_metric_artifacts
+from mongodb_indexing_lab.benchmark.metrics import (
+    IndexObservation,
+    MetricRow,
+    build_summary_rows,
+    write_index_observation_artifacts,
+    write_metric_artifacts,
+)
 
 
 def test_results_csv_roundtrip(tmp_path: Path) -> None:
@@ -42,3 +48,33 @@ def test_median_and_aggregate_summaries_are_computed() -> None:
 
     assert summary[0]["median_execution_time_ms"] == 11.0
     assert summary[0]["docs_examined_per_returned"] == 5.0
+    assert summary[0]["q1_execution_time_ms"] == 10.5
+    assert summary[0]["q3_execution_time_ms"] == 11.5
+    assert summary[0]["iqr_execution_time_ms"] == 1.0
+    assert summary[0]["result_hit_rate"] == 0.2
+    assert summary[0]["baseline_execution_time_delta_ms"] == 0.0
+    assert summary[0]["baseline_docs_examined_delta"] == 0
+
+
+def test_index_observations_are_written_as_csv_and_json(tmp_path: Path) -> None:
+    observation = IndexObservation(
+        run_id="demo",
+        profile="smoke",
+        scale_name="tiny",
+        document_count=1_000,
+        scenario="active_product_lookup",
+        strategy="full_product_id",
+        index_name="idx_product_id_full",
+        keys=(("productId", 1),),
+        partial_filter_expression=None,
+        build_time_ms=2.5,
+        size_bytes=8_192,
+    )
+
+    paths = write_index_observation_artifacts([observation], tmp_path)
+
+    assert paths["index_observations_csv"].exists()
+    assert paths["index_observations_json"].exists()
+    assert "idx_product_id_full" in paths["index_observations_csv"].read_text(
+        encoding="utf-8"
+    )

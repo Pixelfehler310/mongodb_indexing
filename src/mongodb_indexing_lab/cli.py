@@ -2,15 +2,24 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
-from pprint import pformat
 
 from mongodb_indexing_lab.benchmark.runner import run_benchmark, run_single_explain
 from mongodb_indexing_lab.config import load_settings
 from mongodb_indexing_lab.db.client import get_collection, get_mongo_client, get_server_info
-from mongodb_indexing_lab.db.reset import drop_benchmark_database
-from mongodb_indexing_lab.data.seed import format_seed_summary, seed_dataset
+from mongodb_indexing_lab.data.seed import seed_dataset
 from mongodb_indexing_lab.indexes.manager import apply_strategy, list_collection_indexes
 from mongodb_indexing_lab.indexes.registry import list_strategies
+from mongodb_indexing_lab.terminal import (
+    RichBenchmarkReporter,
+    build_console,
+    print_applied_indexes,
+    print_connection_status,
+    print_error,
+    print_explain_result,
+    print_seed_result,
+    print_strategy_list,
+    print_visualize_complete,
+)
 from mongodb_indexing_lab.visualize import generate_visual_report, resolve_run_directory
 
 
@@ -57,6 +66,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    console = build_console()
     parser = build_parser()
     args = parser.parse_args(argv)
     overrides = {
@@ -69,53 +79,49 @@ def main(argv: list[str] | None = None) -> int:
     settings = load_settings(overrides=overrides)
     try:
         if args.command == "test-connection":
-            return _handle_test_connection(settings)
+            return _handle_test_connection(settings, console=console)
         if args.command == "seed":
-            return _handle_seed(settings, scale=args.scale, reset=args.reset)
+            return _handle_seed(settings, console=console, scale=args.scale, reset=args.reset)
         if args.command == "indexes":
-            return _handle_indexes(settings, args)
+            return _handle_indexes(settings, args, console=console)
         if args.command == "explain":
             return _handle_explain(
                 settings,
+                console=console,
                 scale=args.scale,
                 scenario=args.scenario,
                 strategy=args.strategy,
             )
         if args.command == "benchmark":
-            return _handle_benchmark(settings, profile=args.profile)
+            return _handle_benchmark(settings, console=console, profile=args.profile)
         if args.command == "visualize":
-            return _handle_visualize(settings, latest=args.latest, run_id=args.run_id)
+            return _handle_visualize(settings, console=console, latest=args.latest, run_id=args.run_id)
     except Exception as exc:
-        print(f"Error: {exc}")
+        print_error(console, str(exc))
         return 1
     parser.error(f"Unsupported command: {args.command}")
     return 2
 
 
-def _handle_test_connection(settings) -> int:
+def _handle_test_connection(settings, *, console) -> int:
     client = get_mongo_client(settings)
     try:
         info = get_server_info(client)
     finally:
         client.close()
-    print("Connection status: PASS")
-    print(f"MongoDB version: {info.get('version', 'unknown')}")
-    print(f"Database: {settings.database_name}")
-    print(f"Collection: {settings.collection_name}")
-    print(f"Artifact root: {settings.artifact_root}")
+    print_connection_status(console, info, settings)
     return 0
 
 
-def _handle_seed(settings, *, scale: str, reset: bool) -> int:
+def _handle_seed(settings, *, console, scale: str, reset: bool) -> int:
     result = seed_dataset(settings, scale_name=scale, reset_database=reset)
-    print(format_seed_summary(result))
+    print_seed_result(console, result)
     return 0
 
 
-def _handle_indexes(settings, args: argparse.Namespace) -> int:
+def _handle_indexes(settings, args: argparse.Namespace, *, console) -> int:
     if args.indexes_command == "list":
-        for strategy in list_strategies():
-            print(f"{strategy.name}: {strategy.description}")
+        print_strategy_list(console, list_strategies())
         return 0
     client = get_mongo_client(settings)
     try:
@@ -124,40 +130,37 @@ def _handle_indexes(settings, args: argparse.Namespace) -> int:
         indexes = list_collection_indexes(collection)
     finally:
         client.close()
-    print(f"Applied strategy: {strategy.name}")
-    print(pformat(indexes, width=100))
+    print_applied_indexes(console, strategy, indexes)
     return 0
 
 
-def _handle_explain(settings, *, scale: str, scenario: str, strategy: str) -> int:
+def _handle_explain(settings, *, console, scale: str, scenario: str, strategy: str) -> int:
     result = run_single_explain(
         settings,
         scale_name=scale,
         scenario_name=scenario,
         strategy_name=strategy,
     )
-    print(f"Run id: {result['run_id']}")
-    print(f"Winning plan: {result['metrics']['winning_stage_summary']}")
-    print(f"Execution time ms: {result['metrics']['execution_time_ms']}")
-    print(f"Docs examined: {result['metrics']['total_docs_examined']}")
-    print(f"Keys examined: {result['metrics']['total_keys_examined']}")
-    print(f"Sort stage: {result['metrics']['has_sort_stage']}")
-    print(f"Raw explain: {result['raw_explain_path']}")
+    print_explain_result(console, result)
     return 0
 
 
-def _handle_benchmark(settings, *, profile: str | None) -> int:
-    run_directory = run_benchmark(settings, profile_name=profile or settings.default_profile)
-    print(f"Benchmark completed: {run_directory}")
+def _handle_benchmark(settings, *, console, profile: str | None) -> int:
+    reporter = RichBenchmarkReporter(console)
+    run_benchmark(
+        settings,
+        profile_name=profile or settings.default_profile,
+        reporter=reporter,
+    )
     return 0
 
 
-def _handle_visualize(settings, *, latest: bool, run_id: str | None) -> int:
+def _handle_visualize(settings, *, console, latest: bool, run_id: str | None) -> int:
     run_directory = resolve_run_directory(
         Path(settings.artifact_root),
         run_id=run_id,
         latest=latest,
     )
     generate_visual_report(run_directory)
-    print(f"Visual artifacts regenerated in {run_directory}")
+    print_visualize_complete(console, run_directory)
     return 0

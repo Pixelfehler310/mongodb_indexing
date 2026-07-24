@@ -19,6 +19,7 @@ class SeedResult:
     inactive_count: int
     category_counts: dict[str, int]
     tag_counts: dict[str, int]
+    selected_active_product_id: str
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -56,12 +57,15 @@ def seed_collection(
     target_count = document_count or resolve_scale_document_count(scale_name)
     factory = ProductFactory(settings.random_seed)
     active_count = 0
+    selected_active_product_id: str | None = None
     category_counts: Counter[str] = Counter()
     tag_counts: Counter[str] = Counter()
     buffer: list[dict[str, object]] = []
 
     for document in factory.iter_products(target_count):
         active_count += 1 if document["isActive"] else 0
+        if document["isActive"] and selected_active_product_id is None:
+            selected_active_product_id = str(document["productId"])
         category_counts.update([str(document["category"])])
         tag_counts.update([str(tag) for tag in document["tags"]])
         buffer.append(document)
@@ -72,6 +76,9 @@ def seed_collection(
     if buffer:
         collection.insert_many(buffer, ordered=False)
 
+    if selected_active_product_id is None:
+        raise RuntimeError("Generated dataset does not contain an active product.")
+
     return SeedResult(
         scale_name=scale_name,
         document_count=target_count,
@@ -79,6 +86,7 @@ def seed_collection(
         inactive_count=target_count - active_count,
         category_counts=dict(sorted(category_counts.items())),
         tag_counts=dict(tag_counts.most_common()),
+        selected_active_product_id=selected_active_product_id,
     )
 
 
