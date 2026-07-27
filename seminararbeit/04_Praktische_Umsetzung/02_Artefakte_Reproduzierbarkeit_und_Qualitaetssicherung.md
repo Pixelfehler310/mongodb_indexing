@@ -1,0 +1,5 @@
+# 4.2 Artefakte, Reproduzierbarkeit und Qualitätssicherung
+
+Jeder erfolgreiche Lauf erzeugt ein Manifest, normalisierte CSV- und JSON-Metriken, vollständige Raw-Explain-Pläne sowie separate Beobachtungen zu Indexgröße und Erstellungsdauer. Darauf bauen deutsche PNG- und SVG-Abbildungen, eine automatisch generierte Markdown-Zusammenfassung und ein vollständig offline nutzbares Dashboard auf. Da Berichte und Diagramme aus den gespeicherten Metriken regeneriert werden, ist für eine rein visuelle Überarbeitung kein erneuter Datenbankbenchmark erforderlich.
+
+Die technische Qualitätssicherung umfasst 37 bestandene Unit-, Integrations- und End-to-End-Tests. Sie prüfen unter anderem Datengenerierung, Index- und Szenariodefinitionen, Explain-Parsing, Strategie- und Resultatvalidierung, Artefaktverträge sowie die Visualisierung. Diese Tests belegen die Funktionsfähigkeit der Pipeline, stellen aber keinen Performancebeleg dar. Die empirische Bewertung stützt sich ausschließlich auf den festgelegten Referenzlauf und dessen gespeicherte Messdaten.

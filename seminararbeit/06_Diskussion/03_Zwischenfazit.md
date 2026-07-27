@@ -1,0 +1,3 @@
+# 6.3 Zwischenfazit
+
+Der Referenzlauf beantwortet die Forschungsfrage differenziert: Passende Single-Field- und Compound-Indexes reduzieren den strukturellen Suchaufwand deutlich. Ein ungünstig angeordneter Compound Index oder ein Multikey-Index bei großer Treffermenge ist trotz tatsächlicher Nutzung nicht automatisch schneller. Full und Partial Index ermöglichen denselben präzisen Produkt-Lookup, unterscheiden sich im untersuchten Datensatz jedoch im Speicherbedarf. Damit werden H1 bis H4 unterstützt, allerdings nur innerhalb des beschriebenen Versuchsaufbaus. Das abschließende Fazit verdichtet diese Befunde und leitet daraus mögliche Erweiterungen der Untersuchung ab.
