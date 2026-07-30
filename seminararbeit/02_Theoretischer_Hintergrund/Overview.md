@@ -3,24 +3,35 @@
 ## Ausgearbeitete Abschnitte
 
 - [2.1 Dokumentenorientierte Datenbanken und die Rolle der Indexierung](01_Dokumentdatenbanken_und_Indexierung.md)
-- [2.2 B-Tree-artige Indexstrukturen](02_B_Tree_Indexstrukturen.md)
-- [2.3 Selektivität, Query Shape und Zugriffspfade](03_Selektivitaet_und_Zugriffspfade.md)
-- [2.4 Compound Indexes und die ESR-Guideline](04_Compound_Indexes_und_ESR.md)
-- [2.5 Multikey- und Partial-Indexes](05_Multikey_und_Partial_Indexes.md)
-- [2.6 Explain-Pläne und strukturelle Metriken](06_Explain_Metriken.md)
+- [2.2 Indexbasierte Abfrageverarbeitung in MongoDB](02_Indexbasierte_Abfrageverarbeitung_in_MongoDB.md)
+- [2.3 Ausgewählte Indexarten und Entwurfsstrategien in MongoDB](03_Ausgewaehlte_Indexarten_und_Entwurfsstrategien_in_MongoDB.md)
+- [2.4 Explain-Pläne und Bewertungsmetriken](04_Explain_Plaene_und_Metriken.md)
 
 ## Quellenkommentar-Konvention
 
-- Quellen erscheinen im Arbeitsentwurf nicht als sichtbare `(vgl. ...)`-Verweise im Fließtext.
-- Jeder externe, belegpflichtige Satz erhält unmittelbar nach seinem Satzzeichen einen einzeiligen HTML-Kommentar der Form `<!-- UNCHECKED: Autor, Titel, Jahr ; Autor, Titel, Jahr -->`.
-- Mehrere Quellen werden durch ` ; ` getrennt; Quellen-IDs und Fundstellen bleiben in der Belegmatrix statt im Fließtextkommentar.
-- Die bereits ausgearbeiteten Theorieabschnitte verwenden teilweise noch die ältere mehrzeilige Kommentardarstellung. Sie werden beim geplanten Kürzungs- und Quellenprüfungsdurchgang an die einzeilige Satzend-Konvention angepasst.
+- Quellen erscheinen im Arbeitsentwurf nicht als sichtbare `(vgl. ...)`-Verweise.
+- Im Fließtext steht der Quellenkommentar unmittelbar hinter dem Absatz, den die Quelle oder Quellengruppe absichern soll.
+- Inhaltlich überlappende Quellen werden in einem gemeinsamen `UNCHECKED`-HTML-Kommentar am Absatzende gebündelt.
+- Bereits menschlich geprüfte Quellen behalten ihren ausdrücklich gesetzten Prüfstatus, beispielsweise `CHECKED!`.
+- Jeder Kommentar nennt Quellen-ID, Autor, Jahr, vollständigen Titel und eine vermeintliche Seite beziehungsweise bei HTML-Dokumentation einen vermeintlichen Abschnitt.
 - Alle Fundstellen bleiben bis zur Prüfung am Original vorläufig. Bei Büchern ist zusätzlich die Pagination der tatsächlich verwendeten Ausgabe zu kontrollieren.
 - Direkte Zitate werden weiterhin nur nach Prüfung von Wortlaut und exakter Fundstelle aufgenommen.
+
+## Wortbudget des Theorieblocks
+
+| Kapitel | Zielrahmen |
+|---|---:|
+| 2.1 Dokumentenorientierte Datenbanken | 180-220 Wörter |
+| 2.2 Indexbasierte Abfrageverarbeitung in MongoDB | 300-340 Wörter |
+| 2.3 Indexarten und Entwurfsstrategien in MongoDB | 340-400 Wörter |
+| 2.4 Explain-Pläne und Metriken | 200-240 Wörter |
+| **Gesamt** | **1.020-1.200 Wörter** |
 
 ## Zweck des Kapitels
 
 - Begriffe und Konzepte erklären, die für die Interpretation der Messungen notwendig sind.
+- Forschungsstand nur so weit darstellen, wie er unmittelbar zur Beantwortung der Forschungsfrage beiträgt.
+- Noch keine Projektkonfiguration und keine Ergebnisse analysieren.
 
 ## Zentrale Argumente
 
@@ -28,26 +39,22 @@
 - Compound-Indexe hängen stark von Feldreihenfolge ab; die ESR-Regel erklärt Szenario B.
 - Multikey- und Partial-Indexe optimieren spezielle Datenformen bzw. Teilmengen.
 
-## Detaillierte Stichpunkte
+## Abgrenzung zum Hauptteil
 
-- MongoDB Collection und Dokumentmodell: `products` mit `productId`, `category`, `price`, `tags`, `isActive`, `specifications`, `createdAt`.
-- Collection Scan vs. Index Scan: Unterschied zwischen `totalDocsExamined` und `totalKeysExamined`.
-- B-Tree/B+-Tree-Prinzip: geordnete Zugriffsstruktur, logarithmische Suche als theoretisches Grundmodell.
-- Selektivität: Hoher Nutzen bei stark einschränkenden Prädikaten; schwacher Nutzen bei sehr breiten Treffermengen wie `tags: "outdoor"`.
-- ESR-Regel: Equality-Felder vor Sort-Feld; im Projekt umgesetzt als `{category: 1, isActive: 1, price: -1}`.
-- Multikey: Array-Felder erzeugen mehrere Indexeinträge; korrekt für `tags`, aber abhängig von Häufigkeit des Tags.
-- Partial Index: Index enthält nur Dokumente mit `isActive: true`; Query muss diesen Filter enthalten.
-- Explain-Metriken: Laufzeit als noisy Signal, strukturelle Metriken als stärkerer Nachweis.
+- Theorie definiert Dokumentmodell, Zugriffspfade, Indexstrukturen, Selektivität, ESR, Spezialindexe und Explain-Metriken.
+- Kapitel 3 beschreibt Untersuchungsdesign, Produktschema, Datengenerierung, Indexdefinitionen, Benchmark-Pipeline und Messmethodik.
+- Kapitel 4 stellt Ergebnisse dar, vergleicht Strategien, ordnet die Befunde theoretisch ein und diskutiert Limitationen.
+- Kapitel 5 beantwortet die Forschungsfrage verdichtet und gibt einen Ausblick.
 
 ## Projekt- und Results-Bezug
 
-- `indexes/registry.py` enthält alle theoretischen Indexformen als konkrete Strategien.
-- Szenario C zeigt, warum „Index wird genutzt“ nicht gleich „schneller“ bedeutet.
+- Der Projektbezug dient in Kapitel 2 nur zur Auswahl relevanter Theoriebegriffe.
+- Konkrete Dateien, Indexdefinitionen und Szenarioergebnisse werden nicht im Theoriefließtext erläutert.
 
 ## Mögliche Abbildungen und Tabellen
 
-- Tabelle: Indexstrategie, MongoDB-Definition, erwarteter Effekt.
-- Codeausschnitt: `compound_esr` und `partial_product_active`.
+- Optional eine kompakte Abbildung einer B-Tree-artigen Struktur.
+- Eine Zuordnungstabelle von Indexstrategie, Query Shape und Messmetrik erst im Methodik- oder Analyseteil verwenden.
 
 ## Quellen, zu prüfen
 

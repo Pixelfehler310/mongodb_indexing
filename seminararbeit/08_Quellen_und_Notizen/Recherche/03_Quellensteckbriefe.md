@@ -60,6 +60,12 @@ Stand: 20.07.2026. Die IDs entsprechen `02_Kandidatenmatrix.csv` und `literatur.
 - **Nutzen:** Empirische Analyse realer Optimizer; zeigt die Bedeutung von Kardinalitätsschätzung und physischem Design.
 - **Grenze:** Join-Order-Benchmark und relationale Systeme, keine MongoDB-Produktanalyse.
 
+### S28 – Tao et al. (2025)
+
+- **Nachweis:** *Databases Theory and Applications: 35th Australasian Database Conference, ADC 2024*, Lecture Notes in Computer Science 15449, 99–113. Springer Nature Singapore, veröffentlicht 2025. DOI: [10.1007/978-981-96-1242-0_8](https://doi.org/10.1007/978-981-96-1242-0_8). Das Kapitel verweist auf [arXiv:2409.16544](https://doi.org/10.48550/arXiv.2409.16544) als erweiterte Fassung derselben Arbeit.
+- **Nutzen:** Peer-reviewte, MongoDB-spezifische Analyse der trial-basierten FPTP-Planwahl. Belegt Kandidatenpläne, Round-Robin-Testphase, produktivitätsbasierte Bewertung, Wiederverwendung über den Plan Cache und empirisch beobachtete Fälle, in denen ein Index Scan gegenüber einem Collection Scan nachteilig ist.
+- **Grenze:** Die Experimente verwenden MongoDB 7.0.1 und einfache Abfragen mit zwei Range-Prädikaten. Quantitative Ergebnisse werden daher nicht auf den eigenen Benchmark mit MongoDB 8.2.11 übertragen. Buchkapitel und Preprint sind zwei Fassungen derselben Studie und gelten nicht als voneinander unabhängige Belege.
+
 ## Dokumentdatenbanken und NoSQL
 
 ### S10 – Cattell (2011)

@@ -5,6 +5,23 @@
 - Arbeitsordner für die Ableitung der Seminarstruktur aus dem bestehenden Projekt.
 - Nicht zwingend eigenes Kapitel der finalen Arbeit; eher Orientierungs- und Kontrollabschnitt.
 
+## Gesamtwortbudget
+
+| Teil der Arbeit | Zugeordnete Kapitel | Zielrahmen |
+|---|---|---:|
+| Einleitung | Kapitel 1 | ca. 400 Wörter |
+| Theorie und Forschungsstand | Kapitel 2 | 1.020-1.200 Wörter |
+| Untersuchungsdesign und Umsetzung | Kapitel 3 | 700-850 Wörter |
+| Ergebnisse, Evaluation und Diskussion | Kapitel 4 | 1.250-1.400 Wörter |
+| Schluss und Fazit | Kapitel 5 | ca. 400 Wörter |
+| **Gesamt** | Kapitel 1-5 | **ca. 3.800-4.250 Wörter; Zielwert rund 4.000 Wörter** |
+
+Kapitel 3 und 4 bilden gemeinsam den Hauptteil. Innerhalb ihrer Einzelspannen wird ein gemeinsamer Umfang von etwa 2.000-2.200 Wörtern angestrebt.
+
+- Der Hauptteil bleibt der zahlenmäßig stärkste Block und umfasst ungefähr die Hälfte der Arbeit.
+- Der Theorieblock ist auf unmittelbar benötigte Begriffe und Erklärungsmodelle begrenzt.
+- Projektdaten, konkrete Indexdefinitionen, Messaufbau, Ergebnisse und Diskussion werden nicht in den Theorieumfang eingerechnet.
+
 ## Zentrale Beobachtungen
 
 - Das Projekt ist bereits als reproduzierbares Benchmark-Lab angelegt, nicht als einmaliges Skript.
@@ -20,7 +37,7 @@
 ## Projekt- und Results-Bezug
 
 - `results.md` interpretiert vier Szenarien A-D und sollte im Evaluationskapitel verdichtet, nicht einfach kopiert werden.
-- Die im Manifest genannte Python-Version und lokale Umgebung werden in Abschnitt 3.2 dokumentiert.
+- Die im Manifest genannte Python-Version und lokale Umgebung werden in Abschnitt 3.4 dokumentiert.
 
 ## Mögliche Abbildungen und Tabellen
 

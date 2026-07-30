@@ -1,7 +1,0 @@
-# 4.1 Architektur der Benchmark-Pipeline
-
-Das Benchmark-Lab ist als modulare Python-CLI umgesetzt. Sein Datenfluss reicht von der Konfiguration über deterministisches Seeding, Indexstrategie und Query-Szenario bis zu `explain("executionStats")`, Ergebnisvalidierung, Rohartefakten, Aggregation und Visualisierung. Die Trennung dieser Verantwortlichkeiten macht die einzelnen Verarbeitungsschritte unabhängig prüfbar und erlaubt es, Messung und spätere Darstellung aus denselben gespeicherten Daten abzuleiten. <!-- UNCHECKED: Len Bass, Paul Clements und Rick Kazman, Software Architecture in Practice, 2021 -->
-
-Konfiguration und Profile legen Skalen, Warmups, Wiederholungen und Artefaktpfade fest. Datengenerierung, Indexdefinitionen und Query Shapes werden durch getrennte Registries beziehungsweise Module bereitgestellt. Der Benchmark-Runner koordiniert Strategiewechsel und Ausführungen; der Explain-Parser extrahiert relevante Planstufen und Metriken, während die Analysekomponente die vorab definierten Hypothesenkriterien auswertet. Der MongoDB-Explain-Befehl wird über die von PyMongo bereitgestellte `Database.command`-Schnittstelle gesendet. <!-- UNCHECKED: MongoDB Inc., pymongo.database.Database.command, 2024 -->
-
-Für alle Strategien eines Szenarios verwendet die Pipeline dieselben Queryparameter. Dies betrifft insbesondere die zuvor bestimmte aktive Produkt-ID. Zusätzlich werden die Resultsets unabhängig von ihrer Reihenfolge verglichen. Damit beruhen Unterschiede der Explain-Metriken nicht auf abweichenden Suchwerten oder Ergebnismengen.
