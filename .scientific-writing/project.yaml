@@ -1,0 +1,57 @@
+schema_version: 2
+paper:
+  title: null
+  research_question: null
+  language: de
+  document_type: seminararbeit
+  discipline: computer_science
+  workflow_type: technical_empirical
+  target_words: 4000
+word_budget:
+  introduction: 400
+  theory: 1000
+  main_part: 2200
+  conclusion: 400
+  tolerance_percent: 10
+paths:
+  document_root: seminararbeit
+  bibliography: seminararbeit/literatur
+  latex_template: .scientific-writing/template-reference/Ausarbeitungsvorlage
+  writing_style: null
+citations:
+  citation_style: null
+  final_direct_quotes: forbidden
+  exact_pages_required_for_paginated_sources: true
+  exact_sections_required_for_web_sources: true
+  secondary_citations: exceptional_only
+research_notes:
+  excerpt_warning_words: 120
+  longer_excerpt_requires_human_approval: true
+  automatic_excerpt_splitting: forbidden
+workflow:
+  require_persisted_approvals: true
+  preserve_paragraph_ids: true
+institution:
+  requirements_source: null
+  word_count_rule: null
+  ai_use_policy: null
+  deviations: []
+template:
+  provider: fh_swf_written_work
+  source_root: C:/Users/simon/Documents/uni/fh_swf/schriftliche_Ausarbeitungen
+  reference_root: .scientific-writing/template-reference
+  working_root: seminararbeit
+  lockfile: .scientific-writing/template-lock.yaml
+  entrypoint: main.tex
+  copy_policy: snapshot
+  update_policy: explicit
+  bootstrap_policy: conservative
+latex:
+  compiler: auto
+  engine: pdflatex
+  bibliography_backend: bibtex
+  bibliography_files:
+  - seminararbeit/literatur/thesis.bib
+  - seminararbeit/literatur/online.bib
+  output_root: .scientific-writing/build/latex
+  visual_pdf_review: required
