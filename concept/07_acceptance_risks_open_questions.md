@@ -1,5 +1,8 @@
 # Acceptance, Risks, and Open Questions
 
+> Legacy acceptance record. The current acceptance contract is
+> [`08_frozen_protocol.md`](08_frozen_protocol.md) plus the automated test suite.
+
 ## Final Acceptance Checklist
 
 The practical project is ready for use when all items below are complete.

@@ -1,5 +1,9 @@
 # Project Concept
 
+> Legacy design record. The frozen G3 protocol in
+> [`08_frozen_protocol.md`](08_frozen_protocol.md) supersedes the scenario names,
+> index candidates, scales, and measurement sequence below.
+
 ## Practical Goal
 
 Build a runnable benchmark lab that empirically measures how selected MongoDB index strategies affect query behavior in an e-commerce product catalog. The project must generate synthetic products, apply controlled index configurations, execute realistic query scenarios, collect `explain("executionStats")` output, normalize metrics, and produce visual artifacts for interpretation.

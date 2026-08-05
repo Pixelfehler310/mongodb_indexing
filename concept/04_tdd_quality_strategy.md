@@ -1,5 +1,9 @@
 # TDD and Quality Strategy
 
+The current experiment contract is [`08_frozen_protocol.md`](08_frozen_protocol.md).
+Where older examples below use isolated strategy names, the frozen B/L/W1/W2
+matrix takes precedence.
+
 ## Testing Philosophy
 
 The benchmark measures database behavior, so tests should protect correctness and reproducibility without pretending that timing is perfectly stable. Test exact code behavior where possible and use tolerant assertions for benchmark outcomes.
@@ -16,7 +20,7 @@ Stable assertions:
 
 Careful assertions:
 
-- `executionTimeMillis` comparisons.
+- Normal-query client latency comparisons.
 - Exact query planner shape across MongoDB versions.
 - Absolute performance thresholds.
 
@@ -62,8 +66,10 @@ Target behaviors:
 - Reset benchmark database.
 - Seed tiny dataset.
 - Apply each index strategy and verify `list_indexes()` output.
-- Run each scenario once and save raw explain output.
-- Confirm partial index is used only for eligible query shapes.
+- Run each Q1–Q4 variant once for every full set and save one raw explain
+  output per scenario/set pair.
+- Confirm the W2 partial index is used only for query shapes that imply
+  `isActive: true`.
 
 Suggested marker:
 
@@ -74,7 +80,7 @@ Suggested marker:
 Suggested command:
 
 ```powershell
-pytest tests/integration -m integration
+pytest tests/integration -m integration --run-mongo
 ```
 
 ### End-to-End Tests
@@ -86,7 +92,9 @@ Target behaviors:
 - `benchmark --profile smoke` completes.
 - Manifest exists and status is successful.
 - `results.csv` contains rows for all required scenarios.
-- Raw explain files exist for every measured row.
+- One raw explain file exists for every scenario/set pair. Explain is deliberately
+  separate from the normal-query latency repetitions and is referenced by every
+  associated latency row.
 - `visualize --latest` creates charts and dashboard.
 
 Suggested command:
@@ -144,7 +152,7 @@ pytest tests/e2e
 
 ### Avoid Flaky Time Assertions
 
-Do not fail tests because `executionTimeMillis` is slightly higher than expected. Use timing in reports, not as a strict test gate.
+Do not fail tests because measured client latency is slightly higher than expected. Use timing in reports, not as a strict test gate.
 
 Good test assertion:
 
@@ -155,7 +163,7 @@ single_category totalDocsExamined is lower than baseline for a controlled tiny d
 Risky test assertion:
 
 ```text
-single_category executionTimeMillis must be less than 5 ms
+set L client latency must be less than 5 ms
 ```
 
 ### Prefer Structural Explain Assertions
@@ -165,7 +173,7 @@ For index behavior, assert structural signals:
 - `totalKeysExamined > 0` for index-backed scenarios.
 - `totalDocsExamined` lower than baseline where selectivity allows it.
 - Winning plan summary contains `IXSCAN` where expected.
-- Scenario B with the ESR index has no detected `SORT` stage if MongoDB chooses the expected plan.
+- Q1 with L/W1/W2 has no detected `SORT` stage if MongoDB chooses the expected plan.
 
 ### Keep Integration Datasets Tiny
 
@@ -198,7 +206,7 @@ Full local validation:
 
 ```powershell
 docker compose up -d mongo
-pytest
+pytest --run-mongo
 python -m mongodb_indexing_lab benchmark --profile smoke
 python -m mongodb_indexing_lab visualize --latest
 ```
@@ -206,7 +214,7 @@ python -m mongodb_indexing_lab visualize --latest
 Before a seminar measurement run:
 
 ```powershell
-pytest
+pytest --run-mongo
 python -m mongodb_indexing_lab benchmark --profile smoke
 python -m mongodb_indexing_lab benchmark --profile seminar
 python -m mongodb_indexing_lab visualize --latest
@@ -231,8 +239,9 @@ After smoke and seminar runs, inspect:
 - Does the manifest match the intended profile?
 - Are all expected scales present?
 - Are all expected scenarios present?
-- Are raw explain files linked by every metric row?
+- Is one separate raw explain file present per scenario/set pair and linked by
+  every associated latency row?
 - Does baseline examine many more documents than indexed strategies where expected?
-- Does Scenario B show the difference between bad compound order and ESR order?
-- Does Scenario D include `isActive: true` in the query?
+- Do Q1–Q3 show the intended structural differences between B/L/W1/W2?
+- Does Q4 use the shared unique `productId` index in every set?
 - Are chart labels readable and units clear?

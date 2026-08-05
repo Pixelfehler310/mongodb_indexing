@@ -68,3 +68,13 @@ def test_strategy_verification_rejects_missing_unique_constraint() -> None:
 
     with pytest.raises(RuntimeError, match="unique"):
         apply_strategy_measured(collection, "B")
+
+
+def test_strategy_verification_requires_the_default_id_index() -> None:
+    collection = CollectionStub()
+    collection.list_indexes = lambda: [
+        {"name": "uq_product_id", "key": {"productId": 1}, "unique": True},
+    ]
+
+    with pytest.raises(RuntimeError, match="_id_"):
+        apply_strategy_measured(collection, "B")

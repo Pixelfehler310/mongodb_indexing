@@ -2,9 +2,11 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError, version
+import json
 import os
 from pathlib import Path
 import platform
+import subprocess
 from typing import Any
 
 from mongodb_indexing_lab.benchmark.analysis import analyze_run
@@ -73,7 +75,8 @@ def run_benchmark(settings: Settings, *, profile_name: str, reporter: Any | None
         "finished_at": None,
         "status": "running",
         "mongo_version": None,
-        "mongo_image_reference": MONGO_IMAGE_REFERENCE,
+        "mongo_image_declared_reference": MONGO_IMAGE_REFERENCE,
+        "mongo_image_runtime": None,
         "server_parameters": None,
         "python_version": platform.python_version(),
         "package_version": "0.1.0",
@@ -88,9 +91,23 @@ def run_benchmark(settings: Settings, *, profile_name: str, reporter: Any | None
         "repetitions": profile.repetitions,
         "write_repetitions": profile.write_repetitions,
         "write_batch_size": profile.write_batch_size,
+        "write_reset_policy": "drop, deterministic reseed, and reindex before every repetition",
         "rotation": {
-            scenario: list(deterministic_rotation(INDEX_SET_NAMES, block))
-            for block, scenario in enumerate(READ_SCENARIO_NAMES)
+            "method": "cyclic Latin rotation by scenario block and repetition",
+            "read_first_four_repetitions": {
+                scenario: [
+                    list(deterministic_rotation(INDEX_SET_NAMES, block + repetition))
+                    for repetition in range(4)
+                ]
+                for block, scenario in enumerate(READ_SCENARIO_NAMES)
+            },
+            "write_first_four_repetitions": {
+                operation: [
+                    list(deterministic_rotation(INDEX_SET_NAMES, block + repetition))
+                    for repetition in range(4)
+                ]
+                for block, operation in enumerate(WRITE_OPERATIONS)
+            },
         },
         "artifact_paths": {},
         "seed_summaries": {},
@@ -105,6 +122,8 @@ def run_benchmark(settings: Settings, *, profile_name: str, reporter: Any | None
     try:
         server_info = get_server_info(client)
         manifest["mongo_version"] = server_info.get("version")
+        manifest["mongo_image_runtime"] = _runtime_image_identity(settings)
+        _validate_runtime_image(manifest, reference_run=profile.name == "full")
         manifest["server_parameters"] = _server_parameters(client)
         if reporter is not None:
             reporter.start_run(
@@ -119,42 +138,65 @@ def run_benchmark(settings: Settings, *, profile_name: str, reporter: Any | None
                 reporter.start_scale(scale_name=scale_name, document_count=document_count)
             if profile.reset_database:
                 drop_benchmark_database(client, settings)
-            collection = get_collection(client, settings)
-            seed_result = seed_collection(
-                collection,
-                settings,
-                scale_name=scale_name,
-                document_count=document_count,
+            collections: dict[str, Any] = {}
+            seed_result = None
+            for strategy_name in INDEX_SET_NAMES:
+                collection = client[settings.database_name][
+                    f"{settings.collection_name}_{strategy_name.lower()}"
+                ]
+                current_seed = seed_collection(
+                    collection,
+                    settings,
+                    scale_name=scale_name,
+                    document_count=document_count,
+                )
+                if seed_result is None:
+                    seed_result = current_seed
+                elif current_seed.to_dict() != seed_result.to_dict():
+                    raise RuntimeError(
+                        f"Deterministic seed mismatch for {scale_name}/{strategy_name}."
+                    )
+                collections[strategy_name] = collection
+                application = apply_strategy_measured(collection, strategy_name)
+                index_observations.extend(
+                    IndexObservation(
+                        run_id=layout.run_id,
+                        profile=profile.name,
+                        scale_name=scale_name,
+                        document_count=document_count,
+                        scenario="__set__",
+                        strategy=strategy_name,
+                        index_name=index.name,
+                        keys=index.keys,
+                        partial_filter_expression=index.partial_filter_expression,
+                        build_time_ms=index.build_time_ms,
+                        size_bytes=index.size_bytes,
+                        unique=index.unique,
+                        set_total_size_bytes=application.total_size_bytes,
+                    )
+                    for index in application.indexes
+                )
+            if seed_result is None:
+                raise RuntimeError(f"No dataset was seeded for scale {scale_name}.")
+            workload_counts = _validate_selectivity(
+                collections["B"], seed_result.tag_counts, seed_result.brand_counts, scale_name
             )
-            manifest["seed_summaries"][scale_name] = seed_result.to_dict()
-            _validate_selectivity(seed_result.tag_counts, seed_result.brand_counts, scale_name)
+            seed_summary = seed_result.to_dict()
+            seed_summary["workload_counts"] = workload_counts
+            manifest["seed_summaries"][scale_name] = seed_summary
             context = ScenarioContext(active_product_id=seed_result.selected_active_product_id)
             if reporter is not None:
                 reporter.seed_complete(seed_result)
 
+            queries = {
+                scenario_name: get_scenario(scenario_name).build(context)
+                for scenario_name in READ_SCENARIO_NAMES
+            }
+            structures: dict[tuple[str, str], tuple[dict[str, Any], str | None]] = {}
             for block, scenario_name in enumerate(READ_SCENARIO_NAMES):
-                scenario = get_scenario(scenario_name)
                 for strategy_name in deterministic_rotation(INDEX_SET_NAMES, block):
-                    application = apply_strategy_measured(collection, strategy_name)
-                    index_observations.extend(
-                        IndexObservation(
-                            run_id=layout.run_id,
-                            profile=profile.name,
-                            scale_name=scale_name,
-                            document_count=document_count,
-                            scenario=scenario_name,
-                            strategy=strategy_name,
-                            index_name=index.name,
-                            keys=index.keys,
-                            partial_filter_expression=index.partial_filter_expression,
-                            build_time_ms=index.build_time_ms,
-                            size_bytes=index.size_bytes,
-                            unique=index.unique,
-                            set_total_size_bytes=application.total_size_bytes,
-                        )
-                        for index in application.indexes
-                    )
-                    prepared_query = scenario.build(context)
+                    collection = collections[strategy_name]
+                    prepared_query = queries[scenario_name]
                     result_key = (scale_name, scenario_name)
                     signature = calculate_result_set_signature(collection, prepared_query)
                     expected = expected_signatures.setdefault(result_key, signature)
@@ -191,7 +233,21 @@ def run_benchmark(settings: Settings, *, profile_name: str, reporter: Any | None
                             f"Explain count differs from validated result for "
                             f"{scale_name}/{scenario_name}/{strategy_name}."
                         )
-                    for repetition in range(1, profile.repetitions + 1):
+                    structures[(scenario_name, strategy_name)] = (parsed, raw_explain_path)
+
+            for repetition in range(1, profile.repetitions + 1):
+                for block, scenario_name in enumerate(READ_SCENARIO_NAMES):
+                    prepared_query = queries[scenario_name]
+                    result_key = (scale_name, scenario_name)
+                    signature = expected_signatures[result_key]
+                    order = deterministic_rotation(
+                        INDEX_SET_NAMES, block + repetition - 1
+                    )
+                    for strategy_name in order:
+                        collection = collections[strategy_name]
+                        parsed, raw_explain_path = structures[
+                            (scenario_name, strategy_name)
+                        ]
                         latency = measure_query_latency(collection, prepared_query)
                         if latency.result_count != signature.count:
                             raise RuntimeError(
@@ -222,21 +278,35 @@ def run_benchmark(settings: Settings, *, profile_name: str, reporter: Any | None
                         if reporter is not None:
                             reporter.measurement_complete(row)
 
-            insert_documents = list(
-                ProductFactory(settings.random_seed + 1_000_000).iter_products(
-                    profile.write_batch_size
-                )
-            )
-            update_ids = seed_result.write_product_ids[: profile.write_batch_size]
-            for block, operation in enumerate(WRITE_OPERATIONS):
-                for strategy_name in deterministic_rotation(INDEX_SET_NAMES, block):
-                    apply_strategy(collection, strategy_name)
-                    for repetition in range(1, profile.write_repetitions + 1):
+            write_collection = client[settings.database_name][
+                f"{settings.collection_name}_write"
+            ]
+            for repetition in range(1, profile.write_repetitions + 1):
+                for block, operation in enumerate(WRITE_OPERATIONS):
+                    order = deterministic_rotation(
+                        INDEX_SET_NAMES, block + repetition - 1
+                    )
+                    for strategy_name in order:
+                        write_collection.drop()
+                        write_seed = seed_collection(
+                            write_collection,
+                            settings,
+                            scale_name=scale_name,
+                            document_count=document_count,
+                        )
+                        apply_strategy(write_collection, strategy_name)
+                        insert_documents = list(
+                            ProductFactory(settings.random_seed + 1_000_000).iter_products(
+                                profile.write_batch_size
+                            )
+                        )
                         observation = measure_write_operation(
-                            collection,
+                            write_collection,
                             operation,
                             documents=insert_documents if operation == "w1_insert" else None,
-                            product_ids=update_ids,
+                            product_ids=write_seed.write_product_ids[
+                                : profile.write_batch_size
+                            ],
                         )
                         if observation.affected_count != profile.write_batch_size:
                             raise RuntimeError(
@@ -244,25 +314,26 @@ def run_benchmark(settings: Settings, *, profile_name: str, reporter: Any | None
                                 f"{observation.affected_count}; expected {profile.write_batch_size}."
                             )
                         row = WriteMetricRow(
-                                run_id=layout.run_id,
-                                profile=profile.name,
-                                scale_name=scale_name,
-                                document_count=document_count,
-                                strategy=strategy_name,
-                                operation=operation,
-                                repetition=repetition,
-                                batch_size=profile.write_batch_size,
-                                execution_time_ms=observation.elapsed_ms,
-                                affected_count=observation.affected_count,
-                                created_at=datetime.now(UTC).isoformat(),
-                            )
+                            run_id=layout.run_id,
+                            profile=profile.name,
+                            scale_name=scale_name,
+                            document_count=document_count,
+                            strategy=strategy_name,
+                            operation=operation,
+                            repetition=repetition,
+                            batch_size=profile.write_batch_size,
+                            execution_time_ms=observation.elapsed_ms,
+                            affected_count=observation.affected_count,
+                            created_at=datetime.now(UTC).isoformat(),
+                        )
                         write_rows.append(row)
                         if reporter is not None:
                             reporter.write_measurement_complete(row)
             if profile.collect_collection_stats:
-                manifest.setdefault("collection_stats", {})[scale_name] = collection_stats(
-                    collection
-                )
+                manifest.setdefault("collection_stats", {})[scale_name] = {
+                    strategy: collection_stats(collection)
+                    for strategy, collection in collections.items()
+                }
 
         artifact_paths = write_metric_artifacts(metrics_rows, layout.metrics_dir)
         artifact_paths.update(
@@ -346,7 +417,8 @@ def run_single_explain(
                 "profile": "explain",
                 "status": "success",
                 "mongo_version": get_server_info(client).get("version"),
-                "mongo_image_reference": MONGO_IMAGE_REFERENCE,
+                "mongo_image_declared_reference": MONGO_IMAGE_REFERENCE,
+                "mongo_image_runtime": _runtime_image_identity(settings),
                 "server_parameters": _server_parameters(client),
                 "python_version": platform.python_version(),
                 "git_commit_if_available": get_git_commit(),
@@ -396,8 +468,11 @@ def _server_parameters(client: Any) -> dict[str, Any]:
 
 
 def _validate_selectivity(
-    tag_counts: dict[str, int], brand_counts: dict[str, int], scale_name: str
-) -> None:
+    collection: Any,
+    tag_counts: dict[str, int],
+    brand_counts: dict[str, int],
+    scale_name: str,
+) -> dict[str, int]:
     common_tag = int(tag_counts.get("outdoor", 0))
     rare_tag = int(tag_counts.get("limited", 0))
     common_brand = int(brand_counts.get("Northstar", 0))
@@ -412,6 +487,79 @@ def _validate_selectivity(
             f"Brand selectivity sanity check failed for {scale_name}: "
             f"Northstar={common_brand}, Summit={rare_brand}."
         )
+    workload_counts = {
+        name: int(collection.count_documents(get_scenario(name).build().filter))
+        for name in (
+            "q1_narrow",
+            "q1_broad",
+            "q3_common",
+            "q3_rare",
+        )
+    }
+    if workload_counts["q1_narrow"] < 3 or workload_counts["q1_broad"] < 24:
+        raise RuntimeError(
+            f"Q1 result-count sanity check failed for {scale_name}: "
+            f"narrow={workload_counts['q1_narrow']}, broad={workload_counts['q1_broad']}."
+        )
+    if (
+        workload_counts["q3_rare"] < 3
+        or workload_counts["q3_common"] < 3 * workload_counts["q3_rare"]
+    ):
+        raise RuntimeError(
+            f"Q3 workload selectivity check failed for {scale_name}: "
+            f"Northstar={workload_counts['q3_common']}, "
+            f"Summit={workload_counts['q3_rare']}."
+        )
+    return workload_counts
+
+
+def _runtime_image_identity(settings: Settings) -> dict[str, Any]:
+    if not any(
+        marker in settings.mongo_uri
+        for marker in ("mongodb://localhost:", "mongodb://127.0.0.1:")
+    ):
+        return {
+            "capture_error": "Configured MongoDB URI is not the local Compose endpoint."
+        }
+    try:
+        container = subprocess.run(
+            ["docker", "inspect", "mongodb-indexing-lab"],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        container_data = json.loads(container.stdout)[0]
+        image_id = str(container_data.get("Image", ""))
+        image = subprocess.run(
+            ["docker", "image", "inspect", image_id],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        image_data = json.loads(image.stdout)[0]
+        return {
+            "container_config_reference": container_data.get("Config", {}).get("Image"),
+            "image_id": image_id,
+            "repo_digests": image_data.get("RepoDigests", []),
+        }
+    except Exception as exc:
+        return {"capture_error": str(exc)}
+
+
+def _validate_runtime_image(
+    manifest: dict[str, Any], *, reference_run: bool
+) -> None:
+    runtime = manifest.get("mongo_image_runtime") or {}
+    repo_digests = set(runtime.get("repo_digests") or [])
+    if MONGO_IMAGE_REFERENCE in repo_digests:
+        return
+    message = (
+        "Runtime MongoDB image digest could not be matched to the declared "
+        f"reference {MONGO_IMAGE_REFERENCE}: {runtime}"
+    )
+    if reference_run:
+        raise RuntimeError(message)
+    manifest["warnings"].append(message)
 
 
 def _log(log_lines: list[str], message: str) -> None:

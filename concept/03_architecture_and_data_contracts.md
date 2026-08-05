@@ -1,5 +1,8 @@
 # Architecture and Data Contracts
 
+> Legacy architecture snapshot. The current data, scenario, index-set, and
+> measurement contracts are in [`08_frozen_protocol.md`](08_frozen_protocol.md).
+
 ## Planned Repository Structure
 
 ```text

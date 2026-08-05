@@ -99,6 +99,11 @@ def _verify_indexes(
     strategy: IndexStrategy,
     actual_indexes: list[dict[str, Any]],
 ) -> None:
+    id_indexes = [index for index in actual_indexes if index.get("name") == "_id_"]
+    if len(id_indexes) != 1 or tuple(id_indexes[0].get("key", {}).items()) != (("_id", 1),):
+        raise RuntimeError(
+            f"Strategy '{strategy.name}' must preserve exactly one _id_ index on _id ascending."
+        )
     custom_indexes = {
         str(index.get("name")): index
         for index in actual_indexes

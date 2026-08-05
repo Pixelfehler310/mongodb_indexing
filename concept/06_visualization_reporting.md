@@ -1,5 +1,8 @@
 # Visualization and Reporting
 
+> Legacy visualization plan. Current reporting compares complete B/L/W1/W2 sets
+> according to [`08_frozen_protocol.md`](08_frozen_protocol.md).
+
 The visual layer should help the user understand the benchmark quickly and produce report-ready images. It should work from saved metrics so charts can be regenerated without rerunning MongoDB benchmarks.
 
 ## Output Goals

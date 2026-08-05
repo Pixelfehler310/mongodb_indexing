@@ -14,10 +14,6 @@ READ_SCENARIO_NAMES = (
     "q4_product_lookup",
 )
 INDEX_SET_NAMES = ("B", "L", "W1", "W2")
-SCENARIO_STRATEGY_MATRIX = {
-    scenario: list(INDEX_SET_NAMES) for scenario in READ_SCENARIO_NAMES
-}
-
 T = TypeVar("T")
 
 
@@ -95,7 +91,7 @@ def _build_registry() -> dict[str, RunProfile]:
         ),
         "ci": RunProfile(
             name="ci",
-            scales={"tiny": 500},
+            scales={"tiny": 1_000},
             warmups=0,
             repetitions=1,
             write_repetitions=1,

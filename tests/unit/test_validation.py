@@ -27,7 +27,7 @@ class CollectionStub:
         self.documents = documents
 
     def find(self, query_filter, projection):
-        assert projection == {"_id": 1}
+        assert projection == {"_id": 0, "productId": 1}
         return CursorStub(
             document
             for document in self.documents
@@ -38,11 +38,11 @@ class CollectionStub:
 def test_result_set_signature_is_order_independent() -> None:
     query = PreparedQuery(filter={"active": True})
     first = calculate_result_set_signature(
-        CollectionStub([{"_id": 2, "active": True}, {"_id": 1, "active": True}]),
+        CollectionStub([{"productId": "2", "active": True}, {"productId": "1", "active": True}]),
         query,
     )
     second = calculate_result_set_signature(
-        CollectionStub([{"_id": 1, "active": True}, {"_id": 2, "active": True}]),
+        CollectionStub([{"productId": "1", "active": True}, {"productId": "2", "active": True}]),
         query,
     )
 
@@ -60,8 +60,8 @@ def test_result_set_signature_respects_limit() -> None:
     signature = calculate_result_set_signature(
         CollectionStub(
             [
-                {"_id": 1, "active": True, "score": 5},
-                {"_id": 2, "active": True, "score": 9},
+                {"productId": "1", "active": True, "score": 5},
+                {"productId": "2", "active": True, "score": 9},
             ]
         ),
         query,

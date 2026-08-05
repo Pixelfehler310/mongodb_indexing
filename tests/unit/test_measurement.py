@@ -59,7 +59,7 @@ def test_query_latency_executes_a_normal_find_and_consumes_the_cursor() -> None:
     assert collection.calls == [("find", {}, None)]
 
 
-def test_insert_measurement_restores_the_original_state_after_timing() -> None:
+def test_insert_measurement_times_only_the_requested_write() -> None:
     collection = CollectionStub()
     documents = [{"productId": "new-1"}, {"productId": "new-2"}]
 
@@ -68,13 +68,10 @@ def test_insert_measurement_restores_the_original_state_after_timing() -> None:
     )
 
     assert observation.affected_count == 2
-    assert collection.calls == [
-        ("insert", documents, False),
-        ("delete", {"productId": {"$in": ["new-1", "new-2"]}}),
-    ]
+    assert collection.calls == [("insert", documents, False)]
 
 
-def test_update_measurements_restore_stock_and_price_fields() -> None:
+def test_update_measurements_time_only_the_requested_field_change() -> None:
     for operation, field in (("w2a_stock_update", "stock"), ("w2b_price_update", "price")):
         collection = CollectionStub()
         observation = measure_write_operation(
@@ -82,7 +79,6 @@ def test_update_measurements_restore_stock_and_price_fields() -> None:
         )
 
         assert observation.affected_count == 2
-        assert collection.calls[-2:] == [
+        assert collection.calls == [
             ("update", {"productId": {"$in": ["p1", "p2"]}}, {"$inc": {field: 1}}),
-            ("update", {"productId": {"$in": ["p1", "p2"]}}, {"$inc": {field: -1}}),
         ]

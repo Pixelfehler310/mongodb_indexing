@@ -1,5 +1,8 @@
 # Multi-Phase Roadmap
 
+> Legacy roadmap. The implemented G3 experiment is defined by
+> [`08_frozen_protocol.md`](08_frozen_protocol.md).
+
 This roadmap is designed for test-driven implementation. Each phase contains concrete deliverables, suggested tests, and an exit gate.
 
 ## Phase 0: Repository Scaffold and Developer Experience

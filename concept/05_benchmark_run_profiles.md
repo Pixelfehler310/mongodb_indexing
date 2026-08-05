@@ -1,5 +1,8 @@
 # Benchmark Run Profiles
 
+> Legacy profile design. Current scales, repetition counts, rotation, and reset
+> rules are defined by [`08_frozen_protocol.md`](08_frozen_protocol.md).
+
 The project should support several run profiles so the user can choose the right amount of work for the moment. The same benchmark engine should power all profiles; only scale, repetitions, and output settings change.
 
 ## Profile Overview

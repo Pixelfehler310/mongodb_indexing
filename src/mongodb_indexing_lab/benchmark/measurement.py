@@ -46,8 +46,6 @@ def measure_write_operation(
         started_at = perf_counter()
         result = collection.insert_many(documents, ordered=False)
         elapsed_ms = (perf_counter() - started_at) * 1_000
-        ids = [str(document["productId"]) for document in documents]
-        collection.delete_many({"productId": {"$in": ids}})
         return WriteObservation(elapsed_ms, len(result.inserted_ids))
 
     fields = {
@@ -64,5 +62,4 @@ def measure_write_operation(
     started_at = perf_counter()
     result = collection.update_many(query_filter, {"$inc": {field: 1}})
     elapsed_ms = (perf_counter() - started_at) * 1_000
-    collection.update_many(query_filter, {"$inc": {field: -1}})
     return WriteObservation(elapsed_ms, int(result.modified_count))

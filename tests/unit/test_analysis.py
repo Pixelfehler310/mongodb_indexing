@@ -41,4 +41,7 @@ def test_assessment_reports_scenario_storage_and_write_leaders_without_overall_s
     assert "L" in by_id["READ-q1_narrow"].evidence
     assert "B" in by_id["STORAGE"].evidence
     assert "B" in by_id["WRITE-w1_insert"].evidence
+    assert "DOMINANCE" in by_id
+    assert "RECOMMEND-READ" in by_id
+    assert "RECOMMEND-RESOURCE" in by_id
     assert all("Gesamtscore" not in item.evidence for item in assessments)

@@ -45,6 +45,10 @@ PowerShell helpers are also available:
 (2 CPUs, 2 GB RAM). The `seminar` and `full` helper runs record these declared
 limits in the manifest.
 
+The Compose image is pinned by digest. In the 2026-08-05 technical pilot that
+digest resolved to MongoDB 8.2.11; every run records the observed patch version,
+runtime image ID/repo digest, and server startup parameters in its manifest.
+
 MongoDB-backed tests are opt-in:
 
 ```powershell

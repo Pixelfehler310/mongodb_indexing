@@ -77,6 +77,8 @@ def assess_index_sets(
     write_rows: list[WriteMetricRow],
 ) -> list[ComparisonAssessment]:
     assessments: list[ComparisonAssessment] = []
+    dimensions: dict[str, dict[str, float]] = {}
+    read_leaders: dict[str, str] = {}
     scenarios = sorted({row.scenario for row in rows})
     for scenario in scenarios:
         scenario_rows = [row for row in rows if row.scenario == scenario]
@@ -95,8 +97,19 @@ def assess_index_sets(
             )
             for strategy in strategies
         }
+        keys = {
+            strategy: float(
+                median(row.total_keys_examined for row in largest if row.strategy == strategy)
+            )
+            for strategy in strategies
+        }
         fastest = min(latency, key=latency.get)
         least_docs = min(docs, key=docs.get)
+        dimensions[f"read:{scenario}"] = latency
+        dimensions[f"scan_work:{scenario}"] = {
+            strategy: docs[strategy] + keys[strategy] for strategy in strategies
+        }
+        read_leaders[scenario] = fastest
         assessments.append(
             ComparisonAssessment(
                 comparison_id=f"READ-{scenario}",
@@ -113,6 +126,7 @@ def assess_index_sets(
     storage = _set_storage_at_largest_scale(observations)
     if storage:
         smallest = min(storage, key=storage.get)
+        dimensions["storage"] = {name: float(value) for name, value in storage.items()}
         assessments.append(
             ComparisonAssessment(
                 comparison_id="STORAGE",
@@ -125,6 +139,7 @@ def assess_index_sets(
             )
         )
 
+    write_leaders: dict[str, str] = {}
     for operation in sorted({row.operation for row in write_rows}):
         operation_rows = [row for row in write_rows if row.operation == operation]
         largest_count = max(row.document_count for row in operation_rows)
@@ -140,6 +155,8 @@ def assess_index_sets(
             for strategy in sorted({row.strategy for row in largest})
         }
         fastest = min(medians, key=medians.get)
+        dimensions[f"write:{operation}"] = medians
+        write_leaders[operation] = fastest
         assessments.append(
             ComparisonAssessment(
                 comparison_id=f"WRITE-{operation}",
@@ -151,7 +168,66 @@ def assess_index_sets(
                 ),
             )
         )
+    dominance = _dominance_pairs(dimensions)
+    assessments.append(
+        ComparisonAssessment(
+            comparison_id="DOMINANCE",
+            title="Pareto-Dominanz über die getrennten Messdimensionen",
+            status="mehrdimensional",
+            evidence=(
+                "; ".join(f"{left} dominiert {right}" for left, right in dominance)
+                if dominance
+                else "Kein Set ist in allen erhobenen Dimensionen ohne Nachteil und mindestens einmal strikt besser."
+            ),
+        )
+    )
+    if read_leaders:
+        assessments.append(
+            ComparisonAssessment(
+                comparison_id="RECOMMEND-READ",
+                title="Bedingte Empfehlung bei Lesepriorität",
+                status="prioritätsgebunden",
+                evidence="; ".join(
+                    f"{scenario}: {strategy}"
+                    for scenario, strategy in sorted(read_leaders.items())
+                ),
+            )
+        )
+    if storage or write_leaders:
+        resource_parts = []
+        if storage:
+            resource_parts.append(f"Speicher: {min(storage, key=storage.get)}")
+        resource_parts.extend(
+            f"{operation}: {strategy}"
+            for operation, strategy in sorted(write_leaders.items())
+        )
+        assessments.append(
+            ComparisonAssessment(
+                comparison_id="RECOMMEND-RESOURCE",
+                title="Bedingte Empfehlung bei Ressourcen- oder Write-Priorität",
+                status="prioritätsgebunden",
+                evidence="; ".join(resource_parts),
+            )
+        )
     return assessments
+
+
+def _dominance_pairs(
+    dimensions: dict[str, dict[str, float]],
+) -> list[tuple[str, str]]:
+    if not dimensions:
+        return []
+    strategies = set.intersection(*(set(values) for values in dimensions.values()))
+    pairs: list[tuple[str, str]] = []
+    for left in sorted(strategies):
+        for right in sorted(strategies):
+            if left == right:
+                continue
+            comparisons = [values[left] <= values[right] for values in dimensions.values()]
+            strict = [values[left] < values[right] for values in dimensions.values()]
+            if all(comparisons) and any(strict):
+                pairs.append((left, right))
+    return pairs
 
 
 def write_analysis_artifacts(
