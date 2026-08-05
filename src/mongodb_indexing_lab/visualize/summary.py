@@ -13,7 +13,7 @@ def generate_summary(
 ) -> Path:
     manifest = analysis.manifest
     assessments = "\n".join(
-        f"- **{item.hypothesis_id} – {item.status}:** {item.evidence}"
+        f"- **{item.comparison_id} – {item.status}:** {item.evidence}"
         for item in analysis.assessments
     )
     observations = "\n".join(_scenario_observations(analysis))
@@ -38,7 +38,7 @@ def generate_summary(
 - Messwiederholungen: {manifest.get("repetitions")}
 - Messzeilen: {len(analysis.rows)}
 
-## Hypothesen
+## Szenario- und Ressourcenvergleich
 
 {assessments}
 

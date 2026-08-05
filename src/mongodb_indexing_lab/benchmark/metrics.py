@@ -45,6 +45,8 @@ class IndexObservation:
     partial_filter_expression: dict[str, Any] | None
     build_time_ms: float
     size_bytes: int
+    unique: bool = False
+    set_total_size_bytes: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         payload = asdict(self)
@@ -55,6 +57,24 @@ class IndexObservation:
             else ""
         )
         return payload
+
+
+@dataclass(frozen=True, slots=True)
+class WriteMetricRow:
+    run_id: str
+    profile: str
+    scale_name: str
+    document_count: int
+    strategy: str
+    operation: str
+    repetition: int
+    batch_size: int
+    execution_time_ms: float
+    affected_count: int
+    created_at: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
 
 
 def write_metric_artifacts(rows: list[MetricRow], metrics_directory: Path) -> dict[str, Path]:
@@ -110,6 +130,75 @@ def write_index_observation_artifacts(
     }
 
 
+def write_write_metric_artifacts(
+    rows: list[WriteMetricRow], metrics_directory: Path
+) -> dict[str, Path]:
+    metrics_directory.mkdir(parents=True, exist_ok=True)
+    csv_path = metrics_directory / "write_results.csv"
+    json_path = metrics_directory / "write_results.json"
+    summary_path = metrics_directory / "write_summary.csv"
+    field_names = [item.name for item in fields(WriteMetricRow)]
+    with csv_path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=field_names)
+        writer.writeheader()
+        for row in rows:
+            writer.writerow(row.to_dict())
+    json_path.write_text(
+        json.dumps([row.to_dict() for row in rows], indent=2), encoding="utf-8"
+    )
+    summaries = build_write_summary_rows(rows)
+    if summaries:
+        with summary_path.open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.DictWriter(handle, fieldnames=list(summaries[0]))
+            writer.writeheader()
+            writer.writerows(summaries)
+    else:
+        summary_path.write_text("", encoding="utf-8")
+    return {
+        "write_results_csv": csv_path,
+        "write_results_json": json_path,
+        "write_summary_csv": summary_path,
+    }
+
+
+def build_write_summary_rows(rows: list[WriteMetricRow]) -> list[dict[str, Any]]:
+    grouped: dict[tuple[str, int, str, str, int], list[WriteMetricRow]] = {}
+    for row in rows:
+        key = (
+            row.scale_name,
+            row.document_count,
+            row.strategy,
+            row.operation,
+            row.batch_size,
+        )
+        grouped.setdefault(key, []).append(row)
+    summaries: list[dict[str, Any]] = []
+    for key in sorted(grouped):
+        scale_name, document_count, strategy, operation, batch_size = key
+        times = sorted(item.execution_time_ms for item in grouped[key])
+        if len(times) == 1:
+            q1 = q3 = times[0]
+        else:
+            q1, _, q3 = quantiles(times, n=4, method="inclusive")
+        summaries.append(
+            {
+                "scale_name": scale_name,
+                "document_count": document_count,
+                "strategy": strategy,
+                "operation": operation,
+                "batch_size": batch_size,
+                "median_execution_time_ms": round(median(times), 3),
+                "q1_execution_time_ms": round(q1, 3),
+                "q3_execution_time_ms": round(q3, 3),
+                "iqr_execution_time_ms": round(q3 - q1, 3),
+                "median_affected_count": int(
+                    median(item.affected_count for item in grouped[key])
+                ),
+            }
+        )
+    return summaries
+
+
 def build_summary_rows(rows: list[MetricRow]) -> list[dict[str, Any]]:
     grouped: dict[tuple[str, int, str, str], list[MetricRow]] = {}
     for row in rows:
@@ -163,7 +252,7 @@ def build_summary_rows(rows: list[MetricRow]) -> list[dict[str, Any]]:
     baselines = {
         (row["scale_name"], row["document_count"], row["scenario"]): row
         for row in summaries
-        if row["strategy"] == "baseline_none"
+        if row["strategy"] in {"B", "baseline_none"}
     }
     for row in summaries:
         baseline = baselines.get(

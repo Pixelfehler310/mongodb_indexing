@@ -7,6 +7,7 @@ import uuid
 
 from mongodb_indexing_lab.data.distributions import (
     BRANDS,
+    BRAND_WEIGHTS,
     CATEGORIES,
     CATEGORY_WEIGHTS,
     TAG_POOL,
@@ -25,21 +26,24 @@ class ProductFactory:
 
     def build_product(self, index: int) -> dict[str, object]:
         category = self._weighted_choice(CATEGORIES, CATEGORY_WEIGHTS)
-        brand = self._random.choice(BRANDS)
+        brand = self._weighted_choice(BRANDS, BRAND_WEIGHTS)
         adjective = self._random.choice(TITLE_ADJECTIVES)
         product_id = str(uuid.UUID(int=self._random.getrandbits(128), version=4))
         price = round(self._random.uniform(5.0, 999.0), 2)
         tags = self._sample_tags()
         is_active = self._random.random() < 0.8
         weight = round(self._random.uniform(0.1, 25.0), 2)
+        stock = self._random.randint(0, 500)
         created_at = datetime(2024, 1, 1, tzinfo=UTC) + timedelta(
             minutes=(index * 7) + self._random.randint(0, 120)
         )
         return {
             "productId": product_id,
             "title": f"{brand} {adjective} {category} Item {index:06d}",
+            "brand": brand,
             "category": category,
             "price": price,
+            "stock": stock,
             "tags": tags,
             "isActive": is_active,
             "specifications": {

@@ -29,3 +29,5 @@ def test_seed_result_resolves_one_active_product_for_scenario_reuse() -> None:
     )
     assert selected["isActive"] is True
     assert result.tag_counts["outdoor"] >= 2 * result.tag_counts["limited"]
+    assert result.brand_counts["Northstar"] >= 3 * result.brand_counts["Summit"]
+    assert len(result.write_product_ids) == 100

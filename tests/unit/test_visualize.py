@@ -31,11 +31,11 @@ def test_chart_generator_writes_non_empty_outputs(tmp_path: Path) -> None:
     assert outputs["laufzeit_uebersicht_svg"].exists()
     assert outputs["dashboard_html"].exists()
     assert outputs["summary_markdown"].exists()
-    assert outputs["hypothesis_assessment_json"].exists()
+    assert outputs["comparison_assessment_json"].exists()
     assert outputs["laufzeit_uebersicht_png"].stat().st_size > 0
     dashboard_html = outputs["dashboard_html"].read_text(encoding="utf-8")
     assert 'lang="de"' in dashboard_html
-    assert "Hypothesenbewertung" in dashboard_html
+    assert "Vergleichsbefunde" in dashboard_html
     assert "Run-Konfiguration und Reproduzierbarkeit" in dashboard_html
     assert "Zufallsseed" in dashboard_html
     assert "Abbildung laufzeit uebersicht" in dashboard_html

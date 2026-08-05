@@ -17,26 +17,31 @@ class ScenarioContext:
     active_product_id: str | None = None
 
 
-def standard_category_filter() -> PreparedQuery:
-    return PreparedQuery(filter={"category": "Sports"})
-
-
-def shop_filter_sort() -> PreparedQuery:
+def q1_price_range(lower: int, upper: int) -> PreparedQuery:
     return PreparedQuery(
-        filter={"category": "Electronics", "isActive": True},
-        sort=[("price", -1)],
+        filter={
+            "category": "Electronics",
+            "isActive": True,
+            "price": {"$gte": lower, "$lte": upper},
+        },
+        sort=[("price", 1)],
+        limit=24,
     )
 
 
-def tag_search() -> PreparedQuery:
-    return PreparedQuery(filter={"tags": "outdoor"})
+def q2_tag(tag: str) -> PreparedQuery:
+    return PreparedQuery(filter={"tags": tag, "isActive": True}, limit=24)
 
 
-def tag_search_selective() -> PreparedQuery:
-    return PreparedQuery(filter={"tags": "limited"})
+def q3_brand(brand: str) -> PreparedQuery:
+    return PreparedQuery(
+        filter={"brand": brand, "category": "Electronics", "isActive": True},
+        sort=[("price", 1)],
+        limit=24,
+    )
 
 
-def active_product_lookup(context: ScenarioContext) -> PreparedQuery:
+def q4_product_lookup(context: ScenarioContext) -> PreparedQuery:
     if not context.active_product_id:
-        raise RuntimeError("Scenario 'active_product_lookup' requires a resolved active product id.")
-    return PreparedQuery(filter={"productId": context.active_product_id, "isActive": True})
+        raise RuntimeError("Scenario 'q4_product_lookup' requires a resolved product id.")
+    return PreparedQuery(filter={"productId": context.active_product_id}, limit=1)

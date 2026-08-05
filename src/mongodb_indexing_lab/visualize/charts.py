@@ -11,6 +11,13 @@ from mongodb_indexing_lab.benchmark.analysis import AnalysisResult, analyze_run
 
 SCALE_ORDER = {"tiny": 0, "small": 1, "medium": 2, "large": 3}
 SCENARIO_ORDER = {
+    "q1_narrow": 0,
+    "q1_broad": 1,
+    "q2_common": 2,
+    "q2_rare": 3,
+    "q3_common": 4,
+    "q3_rare": 5,
+    "q4_product_lookup": 6,
     "standard_category_filter": 0,
     "shop_filter_sort": 1,
     "tag_search": 2,
@@ -18,6 +25,13 @@ SCENARIO_ORDER = {
     "active_product_lookup": 4,
 }
 SCENARIO_TITLES = {
+    "q1_narrow": "Q1-eng: Preisbereich",
+    "q1_broad": "Q1-breit: Preisbereich",
+    "q2_common": "Q2-häufig: outdoor",
+    "q2_rare": "Q2-selten: limited",
+    "q3_common": "Q3-häufig: Northstar",
+    "q3_rare": "Q3-selten: Summit",
+    "q4_product_lookup": "Q4: Produkt-ID",
     "standard_category_filter": "A: Kategoriefilter",
     "shop_filter_sort": "B: Shopfilter und Sortierung",
     "tag_search": "C1: Häufiges Tag „outdoor“",
@@ -25,6 +39,10 @@ SCENARIO_TITLES = {
     "active_product_lookup": "D: Aktives Produkt per ID",
 }
 STRATEGY_LABELS = {
+    "B": "B (Basis)",
+    "L": "L (query-lokal)",
+    "W1": "W1 (Wiederverwendung)",
+    "W2": "W2 (schlank/partial)",
     "baseline_none": "Baseline (kein Index)",
     "single_category": "Single Field",
     "compound_bad_sort_first": "Compound (Sort zuerst)",
@@ -34,6 +52,10 @@ STRATEGY_LABELS = {
     "partial_product_active": "Partial Index",
 }
 STRATEGY_COLORS = {
+    "B": "#6B7280",
+    "L": "#0072B2",
+    "W1": "#009E73",
+    "W2": "#D55E00",
     "baseline_none": "#6B7280",
     "single_category": "#0072B2",
     "compound_bad_sort_first": "#D55E00",
@@ -89,7 +111,7 @@ def generate_charts(
 
 def _execution_overview(pyplot, frame):
     scenarios = list(frame["scenario"].drop_duplicates())
-    figure, axes = pyplot.subplots(2, 3, figsize=(14, 8), squeeze=False)
+    figure, axes = pyplot.subplots(2, 4, figsize=(17, 8), squeeze=False)
     for axis, scenario in zip(axes.flatten(), scenarios):
         scenario_frame = frame[frame["scenario"] == scenario]
         _line_chart(
@@ -112,7 +134,7 @@ def _execution_overview(pyplot, frame):
 
 
 def _single_field_figure(pyplot, frame):
-    scenario_frame = frame[frame["scenario"] == "standard_category_filter"]
+    scenario_frame = frame[frame["scenario"] == "q1_narrow"]
     figure, axes = pyplot.subplots(1, 2, figsize=(12, 4.5))
     _line_chart(
         axes[0],
@@ -129,13 +151,13 @@ def _single_field_figure(pyplot, frame):
     )
     axes[0].set_title("Zeitverhalten")
     axes[1].set_title("Strukturelle Effizienz")
-    figure.suptitle("H1 – Wirkung des Single-Field-Indexes", fontsize=15, fontweight="bold")
+    figure.suptitle("Q1-eng – Preisbereich und Sortierung", fontsize=15, fontweight="bold")
     figure.tight_layout()
     return figure
 
 
 def _esr_figure(pyplot, frame):
-    scenario_frame = frame[frame["scenario"] == "shop_filter_sort"]
+    scenario_frame = frame[frame["scenario"] == "q3_common"]
     figure, axes = pyplot.subplots(1, 3, figsize=(16, 4.8))
     for axis, column, label in (
         (axes[0], "median_execution_time_ms", "Median der Zeit (ms)"),
@@ -156,13 +178,13 @@ def _esr_figure(pyplot, frame):
     axes[0].set_title("Laufzeit")
     axes[1].set_title("Dokumentarbeit")
     axes[2].set_title("Indexarbeit")
-    figure.suptitle("H2 – Compound-Index und ESR-Reihenfolge", fontsize=15, fontweight="bold")
+    figure.suptitle("Q3-häufig – Markenfilter und Indexwiederverwendung", fontsize=15, fontweight="bold")
     figure.tight_layout()
     return figure
 
 
 def _multikey_figure(pyplot, frame, prevalence_by_scenario):
-    scenarios = ["tag_search", "tag_search_selective"]
+    scenarios = ["q2_common", "q2_rare"]
     selected = frame[frame["scenario"].isin(scenarios)]
     largest_rows = _largest_scale_rows(selected)
     figure, axes = pyplot.subplots(1, 2, figsize=(13, 4.8))
@@ -183,7 +205,7 @@ def _multikey_figure(pyplot, frame, prevalence_by_scenario):
     axes[0].set_title("Zeitlicher Effekt")
     axes[1].set_title("Struktureller Effekt")
     figure.suptitle(
-        "H3 – Multikey-Index im Selektivitätsvergleich",
+        "Q2 – Multikey-Index im Selektivitätsvergleich",
         fontsize=15,
         fontweight="bold",
     )
@@ -192,7 +214,7 @@ def _multikey_figure(pyplot, frame, prevalence_by_scenario):
 
 
 def _partial_figure(pyplot, pandas, frame, analysis: AnalysisResult):
-    scenario_frame = frame[frame["scenario"] == "active_product_lookup"]
+    scenario_frame = frame[frame["scenario"] == "q4_product_lookup"]
     largest_rows = _largest_scale_rows(scenario_frame)
     observations = pandas.DataFrame([item.to_dict() for item in analysis.index_observations])
     figure, axes = pyplot.subplots(1, 3, figsize=(16, 4.8))
@@ -208,7 +230,7 @@ def _partial_figure(pyplot, pandas, frame, analysis: AnalysisResult):
         _missing_panel(axes[2], "Erstellungsdauer nicht erhoben")
     else:
         relevant = observations[
-            observations["strategy"].isin(["full_product_id", "partial_product_active"])
+            observations["strategy"].isin(["B", "L", "W1", "W2"])
         ]
         if relevant.empty:
             _missing_panel(axes[1], "Vergleichsindizes nicht erhoben")
@@ -216,11 +238,21 @@ def _partial_figure(pyplot, pandas, frame, analysis: AnalysisResult):
         else:
             largest_count = relevant["document_count"].max()
             relevant = relevant[relevant["document_count"] == largest_count]
-            grouped = (
-                relevant.groupby("strategy", as_index=False)
-                .agg(size_bytes=("size_bytes", "median"), build_time_ms=("build_time_ms", "median"))
+            per_application = (
+                relevant.groupby(["scenario", "strategy"], as_index=False)
+                .agg(
+                    set_total_size_bytes=("set_total_size_bytes", "median"),
+                    build_time_ms=("build_time_ms", "sum"),
+                )
             )
-            grouped["size_mib"] = grouped["size_bytes"] / (1024 * 1024)
+            grouped = (
+                per_application.groupby("strategy", as_index=False)
+                .agg(
+                    set_total_size_bytes=("set_total_size_bytes", "median"),
+                    build_time_ms=("build_time_ms", "median"),
+                )
+            )
+            grouped["size_mib"] = grouped["set_total_size_bytes"] / (1024 * 1024)
             _strategy_bars(axes[1], grouped, "size_mib", "Indexgröße (MiB)")
             _strategy_bars(
                 axes[2],
@@ -232,7 +264,7 @@ def _partial_figure(pyplot, pandas, frame, analysis: AnalysisResult):
     axes[1].set_title("Speicherbedarf")
     axes[2].set_title("Indexaufbau")
     figure.suptitle(
-        "H4 – Vollständiger und partieller productId-Index",
+        "Q4 und Gesamtindexspeicher der vollständigen Sets",
         fontsize=15,
         fontweight="bold",
     )
@@ -293,15 +325,14 @@ def _variant_bars(
     if frame.empty:
         _missing_panel(axis, "Selektivitätsvergleich nicht erhoben")
         return
-    variants = ["tag_search", "tag_search_selective"]
+    variants = ["q2_common", "q2_rare"]
     labels = []
     for scenario, name, qualifier in (
-        ("tag_search", "outdoor", "häufig"),
-        ("tag_search_selective", "limited", "selektiver"),
+        ("q2_common", "outdoor", "häufig"),
+        ("q2_rare", "limited", "selten"),
     ):
         baseline = frame[
-            (frame["scenario"] == scenario)
-            & (frame["strategy"] == "baseline_none")
+            (frame["scenario"] == scenario) & (frame["strategy"].isin(["B", "baseline_none"]))
         ]
         fallback_prevalence = (
             float(baseline.iloc[0]["median_n_returned"])
@@ -311,8 +342,8 @@ def _variant_bars(
         )
         prevalence = prevalence_by_scenario.get(scenario, fallback_prevalence)
         labels.append(f"{name}\n({qualifier}, {prevalence:.1%})")
-    strategies = ["baseline_none", "multikey_tags"]
-    width = 0.34
+    strategies = list(frame["strategy"].drop_duplicates())
+    width = 0.8 / max(len(strategies), 1)
     for index, strategy in enumerate(strategies):
         raw_values = []
         strategy_rows = []
@@ -325,13 +356,14 @@ def _variant_bars(
             if value_column == "median_execution_time_ms"
             else raw_values
         )
-        positions = [item + (index - 0.5) * width for item in range(len(variants))]
+        center_offset = index - (len(strategies) - 1) / 2
+        positions = [item + center_offset * width for item in range(len(variants))]
         bars = axis.bar(
             positions,
             values,
             width,
-            label=STRATEGY_LABELS[strategy],
-            color=STRATEGY_COLORS[strategy],
+            label=STRATEGY_LABELS.get(strategy, strategy),
+            color=STRATEGY_COLORS.get(strategy, "#333333"),
             yerr=(
                 [
                     [
@@ -389,8 +421,8 @@ def _observed_tag_prevalence(analysis: AnalysisResult) -> dict[str, float]:
     document_count = max(int(largest.get("document_count", 0)), 1)
     tag_counts = largest.get("tag_counts", {})
     return {
-        "tag_search": int(tag_counts.get("outdoor", 0)) / document_count,
-        "tag_search_selective": int(tag_counts.get("limited", 0)) / document_count,
+        "q2_common": int(tag_counts.get("outdoor", 0)) / document_count,
+        "q2_rare": int(tag_counts.get("limited", 0)) / document_count,
     }
 
 

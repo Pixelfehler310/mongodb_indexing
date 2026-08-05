@@ -12,6 +12,7 @@ class MeasuredIndex:
     name: str
     keys: tuple[tuple[str, int], ...]
     partial_filter_expression: dict[str, Any] | None
+    unique: bool
     build_time_ms: float
     size_bytes: int
 
@@ -20,6 +21,7 @@ class MeasuredIndex:
 class StrategyApplication:
     strategy: IndexStrategy
     indexes: tuple[MeasuredIndex, ...]
+    total_size_bytes: int
 
 
 def drop_custom_indexes(collection: Any) -> None:
@@ -44,7 +46,7 @@ def _apply_strategy(
     drop_custom_indexes(collection)
     build_times: dict[str, float] = {}
     for index_definition in strategy.indexes_to_create:
-        kwargs = {"name": index_definition.name}
+        kwargs = {"name": index_definition.name, "unique": index_definition.unique}
         if index_definition.partial_filter_expression:
             kwargs["partialFilterExpression"] = index_definition.partial_filter_expression
         started_at = perf_counter()
@@ -54,7 +56,7 @@ def _apply_strategy(
     actual_indexes = list_collection_indexes(collection)
     _verify_indexes(strategy, actual_indexes)
     index_sizes: dict[str, int] = {}
-    if measure and strategy.indexes_to_create:
+    if measure:
         stats = collection.database.command({"collStats": collection.name})
         index_sizes = {
             str(name): int(size)
@@ -76,12 +78,17 @@ def _apply_strategy(
             name=index_definition.name,
             keys=index_definition.keys,
             partial_filter_expression=index_definition.partial_filter_expression,
+            unique=index_definition.unique,
             build_time_ms=build_times[index_definition.name],
             size_bytes=index_sizes[index_definition.name] if measure else 0,
         )
         for index_definition in strategy.indexes_to_create
     )
-    return StrategyApplication(strategy=strategy, indexes=measured_indexes)
+    return StrategyApplication(
+        strategy=strategy,
+        indexes=measured_indexes,
+        total_size_bytes=sum(index_sizes.values()) if measure else 0,
+    )
 
 
 def list_collection_indexes(collection: Any) -> list[dict[str, Any]]:
@@ -116,4 +123,10 @@ def _verify_indexes(
             raise RuntimeError(
                 f"Index '{definition.name}' has partial filter {actual_partial}; "
                 f"expected {definition.partial_filter_expression}."
+            )
+        actual_unique = bool(actual.get("unique", False))
+        if actual_unique != definition.unique:
+            raise RuntimeError(
+                f"Index '{definition.name}' has unique={actual_unique}; "
+                f"expected unique={definition.unique}."
             )

@@ -1,6 +1,6 @@
 # MongoDB Indexing Lab
 
-This repository implements a reproducible MongoDB benchmark lab for evaluating index strategies on a synthetic e-commerce product catalog. It is designed for seminar-style empirical work: seed deterministic datasets, apply specific index strategies, execute explain-based benchmark scenarios, and generate report-friendly artifacts.
+This repository implements a reproducible MongoDB benchmark lab for comparing the complete index sets B, L, W1, and W2 on a synthetic e-commerce product catalog. Normal `find` latency, separate `explain("executionStats")` structure, complete index storage, and write-batch effort are recorded as distinct evidence.
 
 The CLI uses Rich for terminal orchestration: connection checks render as panels, seed and index commands render as tables, and benchmark runs show scale sections, progress bars, per-query metric lines, generated-artifact tables, and a completion summary.
 
@@ -24,8 +24,8 @@ The repository helper scripts detect both command variants.
 ```powershell
 python -m mongodb_indexing_lab seed --scale tiny --reset
 python -m mongodb_indexing_lab indexes list
-python -m mongodb_indexing_lab indexes apply --strategy compound_esr
-python -m mongodb_indexing_lab explain --scale tiny --scenario shop_filter_sort --strategy compound_esr
+python -m mongodb_indexing_lab indexes apply --strategy W2
+python -m mongodb_indexing_lab explain --scale tiny --scenario q1_narrow --strategy W2
 python -m mongodb_indexing_lab benchmark --profile seminar
 python -m mongodb_indexing_lab visualize --run-id <run_id>
 ```
@@ -56,8 +56,8 @@ MongoDB-backed tests are opt-in:
 
 - `smoke`: fast end-to-end validation on 1,000 documents.
 - `dev`: local feedback on 10,000 documents.
-- `seminar`: 10k, 100k, and 500k benchmark run with warmups and repeated measurements.
-- `full`: larger repetition count for stronger medians.
+- `seminar`: 1k, 10k, and 100k pilot run with warmups and repeated measurements.
+- `full`: frozen reference protocol with three warmups, 30 read repetitions, and ten write repetitions.
 - `ci`: lightweight automated health check.
 
 ## Output Structure
@@ -82,15 +82,16 @@ The important outputs are:
 - `metrics/results.csv`: normalized raw benchmark rows.
 - `metrics/summary_by_scenario.csv`: medians and scenario-level summaries.
 - `metrics/index_observations.csv`: index build durations and sizes.
-- `analysis/hypothesis_assessment.json`: explicit H1-H4 assessment.
-- `raw_explain/...`: explain JSON for every measured query repetition.
+- `metrics/write_results.csv`: raw insert, stock-update, and price-update timings.
+- `analysis/comparison_assessment.json`: scenario-local and resource-local findings without an overall score.
+- `raw_explain/...`: one separate explain JSON per scenario and index set.
 - `charts/*.png` and `charts/*.svg`: German paper-ready figures.
 - `report/summary.md`: generated German seminar-oriented summary.
 - `report/dashboard.html`: self-contained interactive Plotly dashboard.
 
-The focused matrix contains twelve comparisons, including a common versus
-selective multikey query (`outdoor`/`limited`) and a full versus partial
-`productId` index.
+The frozen matrix contains seven read variants across all four complete index
+sets. Common/rare tag and brand values expose selectivity effects while every
+set shares the same unique `productId` index.
 
 ## Notes
 

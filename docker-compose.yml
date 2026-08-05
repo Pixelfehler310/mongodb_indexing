@@ -1,6 +1,6 @@
 services:
   mongo:
-    image: mongo:8
+    image: mongo@sha256:49f1d7b87c2ddf918372be5defe7edff8c46703d0b2a56023a3f825e32e1250c
     container_name: mongodb-indexing-lab
     ports:
       - "27017:27017"

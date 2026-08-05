@@ -8,6 +8,7 @@ from typing import Any
 class IndexDefinition:
     keys: tuple[tuple[str, int], ...]
     name: str
+    unique: bool = False
     partial_filter_expression: dict[str, Any] | None = None
 
 
@@ -19,80 +20,65 @@ class IndexStrategy:
     expected_use_cases: tuple[str, ...]
 
 
+PRODUCT_ID = IndexDefinition(
+    keys=(("productId", 1),),
+    name="uq_product_id",
+    unique=True,
+)
+Q1_FULL = IndexDefinition(
+    keys=(("category", 1), ("isActive", 1), ("price", 1)),
+    name="idx_category_active_price",
+)
+Q2_FULL = IndexDefinition(
+    keys=(("tags", 1), ("isActive", 1)),
+    name="idx_tags_active",
+)
+Q3_FULL = IndexDefinition(
+    keys=(("brand", 1), ("category", 1), ("isActive", 1), ("price", 1)),
+    name="idx_brand_category_active_price",
+)
+Q1_PARTIAL = IndexDefinition(
+    keys=(("category", 1), ("price", 1)),
+    name="idx_active_category_price",
+    partial_filter_expression={"isActive": True},
+)
+Q2_LEAN = IndexDefinition(keys=(("tags", 1),), name="idx_tags")
+
+
 def _build_registry() -> dict[str, IndexStrategy]:
+    read_scenarios = (
+        "q1_narrow",
+        "q1_broad",
+        "q2_common",
+        "q2_rare",
+        "q3_common",
+        "q3_rare",
+        "q4_product_lookup",
+    )
     return {
-        "baseline_none": IndexStrategy(
-            name="baseline_none",
-            description="No custom index, only the default _id index remains.",
-            indexes_to_create=(),
-            expected_use_cases=("All baseline comparisons",),
+        "B": IndexStrategy(
+            name="B",
+            description="Baseline with only _id and the common unique productId index.",
+            indexes_to_create=(PRODUCT_ID,),
+            expected_use_cases=read_scenarios,
         ),
-        "single_category": IndexStrategy(
-            name="single_category",
-            description="Single field index on category.",
-            indexes_to_create=(
-                IndexDefinition(
-                    keys=(("category", 1),),
-                    name="idx_category",
-                ),
-            ),
-            expected_use_cases=("standard_category_filter",),
+        "L": IndexStrategy(
+            name="L",
+            description="Query-local indexes dedicated to Q1, Q2, and Q3.",
+            indexes_to_create=(PRODUCT_ID, Q1_FULL, Q2_FULL, Q3_FULL),
+            expected_use_cases=read_scenarios,
         ),
-        "compound_bad_sort_first": IndexStrategy(
-            name="compound_bad_sort_first",
-            description="Intentionally poor compound index ordering for Scenario B.",
-            indexes_to_create=(
-                IndexDefinition(
-                    keys=(("price", -1), ("category", 1), ("isActive", 1)),
-                    name="idx_price_category_active_bad",
-                ),
-            ),
-            expected_use_cases=("shop_filter_sort",),
+        "W1": IndexStrategy(
+            name="W1",
+            description="Workload set reusing Q1 support for Q3.",
+            indexes_to_create=(PRODUCT_ID, Q1_FULL, Q2_FULL),
+            expected_use_cases=read_scenarios,
         ),
-        "compound_esr": IndexStrategy(
-            name="compound_esr",
-            description="ESR-aligned compound index for category, active flag, and price sort.",
-            indexes_to_create=(
-                IndexDefinition(
-                    keys=(("category", 1), ("isActive", 1), ("price", -1)),
-                    name="idx_category_active_price_desc",
-                ),
-            ),
-            expected_use_cases=("shop_filter_sort",),
-        ),
-        "full_product_id": IndexStrategy(
-            name="full_product_id",
-            description="Complete productId index used as the control for the partial index.",
-            indexes_to_create=(
-                IndexDefinition(
-                    keys=(("productId", 1),),
-                    name="idx_product_id_full",
-                ),
-            ),
-            expected_use_cases=("active_product_lookup",),
-        ),
-        "multikey_tags": IndexStrategy(
-            name="multikey_tags",
-            description="Multikey index on the tags array.",
-            indexes_to_create=(
-                IndexDefinition(
-                    keys=(("tags", 1),),
-                    name="idx_tags",
-                ),
-            ),
-            expected_use_cases=("tag_search", "tag_search_selective"),
-        ),
-        "partial_product_active": IndexStrategy(
-            name="partial_product_active",
-            description="Partial index on productId for active products only.",
-            indexes_to_create=(
-                IndexDefinition(
-                    keys=(("productId", 1),),
-                    name="idx_product_id_active_only",
-                    partial_filter_expression={"isActive": True},
-                ),
-            ),
-            expected_use_cases=("active_product_lookup",),
+        "W2": IndexStrategy(
+            name="W2",
+            description="Lean workload set with partial Q1 and residual Q2 filtering.",
+            indexes_to_create=(PRODUCT_ID, Q1_PARTIAL, Q2_LEAN),
+            expected_use_cases=read_scenarios,
         ),
     }
 
@@ -101,12 +87,12 @@ REGISTRY = _build_registry()
 
 
 def list_strategies() -> list[IndexStrategy]:
-    return [REGISTRY[name] for name in sorted(REGISTRY)]
+    return [REGISTRY[name] for name in ("B", "L", "W1", "W2")]
 
 
 def get_strategy(name: str) -> IndexStrategy:
     try:
         return REGISTRY[name]
     except KeyError as exc:
-        supported = ", ".join(sorted(REGISTRY))
+        supported = ", ".join(REGISTRY)
         raise ValueError(f"Unknown strategy '{name}'. Supported strategies: {supported}") from exc

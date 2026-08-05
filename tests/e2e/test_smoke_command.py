@@ -50,16 +50,17 @@ def test_smoke_benchmark_produces_complete_artifact_contract(tmp_path: Path) -> 
     assert (run / "metrics" / "results.csv").exists()
     assert (run / "metrics" / "index_observations.csv").exists()
     assert (run / "metrics" / "index_observations.json").exists()
-    assert (run / "analysis" / "hypothesis_assessment.json").exists()
-    assert (run / "analysis" / "hypothesis_assessment.csv").exists()
+    assert (run / "analysis" / "comparison_assessment.json").exists()
+    assert (run / "analysis" / "comparison_assessment.csv").exists()
+    assert (run / "metrics" / "write_results.csv").exists()
     assert (run / "report" / "dashboard.html").exists()
     with (run / "metrics" / "results.csv").open(
         encoding="utf-8",
         newline="",
     ) as handle:
         rows = list(csv.DictReader(handle))
-    assert len(rows) == 12
-    assert len({(row["scenario"], row["strategy"]) for row in rows}) == 12
-    assert len(list((run / "raw_explain").rglob("*.json"))) == 12
+    assert len(rows) == 28
+    assert len({(row["scenario"], row["strategy"]) for row in rows}) == 28
+    assert len(list((run / "raw_explain").rglob("*.json"))) == 28
     assert len(list((run / "charts").glob("*.png"))) == 5
     assert len(list((run / "charts").glob("*.svg"))) == 5

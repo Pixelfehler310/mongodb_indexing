@@ -59,6 +59,17 @@ BRANDS = (
     "Summit",
 )
 
+BRAND_WEIGHTS = {
+    "Northstar": 0.28,
+    "Arcadia": 0.14,
+    "Vertex": 0.14,
+    "Nimbus": 0.12,
+    "Atlas": 0.10,
+    "Horizon": 0.09,
+    "Pioneer": 0.08,
+    "Summit": 0.05,
+}
+
 TITLE_ADJECTIVES = (
     "Essential",
     "Prime",

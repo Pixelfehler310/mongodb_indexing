@@ -5,15 +5,12 @@ from mongodb_indexing_lab.benchmark.validation import calculate_result_set_signa
 from mongodb_indexing_lab.config import Settings
 from mongodb_indexing_lab.db.client import get_collection, get_mongo_client
 from mongodb_indexing_lab.db.reset import drop_benchmark_database
-from mongodb_indexing_lab.indexes.manager import (
-    apply_strategy_measured,
-    list_collection_indexes,
-)
+from mongodb_indexing_lab.indexes.manager import apply_strategy_measured, list_collection_indexes
 from mongodb_indexing_lab.scenarios.queries import PreparedQuery
 
 
 @pytest.mark.integration
-def test_full_and_partial_product_indexes_are_created_and_measured() -> None:
+def test_full_index_sets_are_created_verified_and_measured() -> None:
     settings = Settings(database_name="mongodb_indexing_lab_integration")
     client = get_mongo_client(settings)
     try:
@@ -21,30 +18,24 @@ def test_full_and_partial_product_indexes_are_created_and_measured() -> None:
         collection = get_collection(client, settings)
         collection.insert_many(
             [
-                {"productId": "active", "isActive": True},
-                {"productId": "inactive", "isActive": False},
+                {"productId": "active", "isActive": True, "category": "Electronics", "price": 120, "tags": ["outdoor"], "brand": "Northstar"},
+                {"productId": "inactive", "isActive": False, "category": "Books", "price": 20, "tags": ["limited"], "brand": "Summit"},
             ]
         )
 
-        full = apply_strategy_measured(collection, "full_product_id")
-        assert full.indexes[0].size_bytes > 0
-        assert full.indexes[0].partial_filter_expression is None
-
-        partial = apply_strategy_measured(collection, "partial_product_active")
-        assert partial.indexes[0].size_bytes > 0
-        index = next(
-            item
-            for item in list_collection_indexes(collection)
-            if item["name"] == "idx_product_id_active_only"
-        )
-        assert index["partialFilterExpression"] == {"isActive": True}
+        for name, expected_custom_count in (("B", 1), ("L", 4), ("W1", 3), ("W2", 3)):
+            application = apply_strategy_measured(collection, name)
+            assert len(application.indexes) == expected_custom_count
+            assert application.total_size_bytes > 0
+            product_id = next(index for index in list_collection_indexes(collection) if index["name"] == "uq_product_id")
+            assert product_id["unique"] is True
     finally:
         drop_benchmark_database(client, settings)
         client.close()
 
 
 @pytest.mark.integration
-def test_index_strategies_preserve_results_and_change_plan_structure() -> None:
+def test_index_sets_preserve_results_and_change_plan_structure() -> None:
     settings = Settings(database_name="mongodb_indexing_lab_integration")
     client = get_mongo_client(settings)
     try:
@@ -52,39 +43,26 @@ def test_index_strategies_preserve_results_and_change_plan_structure() -> None:
         collection = get_collection(client, settings)
         collection.insert_many(
             [
-                {
-                    "productId": "active",
-                    "isActive": True,
-                    "category": "Sports",
-                },
-                {
-                    "productId": "other",
-                    "isActive": False,
-                    "category": "Books",
-                },
+                {"productId": "active", "isActive": True, "category": "Electronics", "price": 120},
+                {"productId": "other", "isActive": False, "category": "Books", "price": 20},
             ]
         )
-        category_query = PreparedQuery(filter={"category": "Sports"})
+        query = PreparedQuery(
+            filter={"category": "Electronics", "isActive": True, "price": {"$gte": 100, "$lte": 150}},
+            sort=[("price", 1)],
+            limit=24,
+        )
 
-        apply_strategy_measured(collection, "baseline_none")
-        baseline_signature = calculate_result_set_signature(collection, category_query)
-        baseline_plan = parse_explain_metrics(run_explain(collection, category_query))
-
-        apply_strategy_measured(collection, "single_category")
-        indexed_signature = calculate_result_set_signature(collection, category_query)
-        indexed_plan = parse_explain_metrics(run_explain(collection, category_query))
+        apply_strategy_measured(collection, "B")
+        baseline_signature = calculate_result_set_signature(collection, query)
+        baseline_plan = parse_explain_metrics(run_explain(collection, query))
+        apply_strategy_measured(collection, "W2")
+        indexed_signature = calculate_result_set_signature(collection, query)
+        indexed_plan = parse_explain_metrics(run_explain(collection, query))
 
         assert indexed_signature == baseline_signature
         assert "COLLSCAN" in baseline_plan["winning_stage_summary"]
         assert "IXSCAN" in indexed_plan["winning_stage_summary"]
-
-        lookup = PreparedQuery(filter={"productId": "active", "isActive": True})
-        apply_strategy_measured(collection, "full_product_id")
-        full_signature = calculate_result_set_signature(collection, lookup)
-        apply_strategy_measured(collection, "partial_product_active")
-        partial_signature = calculate_result_set_signature(collection, lookup)
-
-        assert full_signature == partial_signature
     finally:
         drop_benchmark_database(client, settings)
         client.close()

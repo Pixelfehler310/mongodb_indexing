@@ -96,7 +96,7 @@ def generate_dashboard(
 
     assessment_rows = "".join(
         "<tr>"
-        f"<td>{escape(item.hypothesis_id)}</td>"
+        f"<td>{escape(item.comparison_id)}</td>"
         f"<td>{escape(item.title)}</td>"
         f'<td><span class="status {escape(_status_class(item.status))}">'
         f"{escape(item.status)}</span></td>"
@@ -107,7 +107,8 @@ def generate_dashboard(
     warnings = [*manifest.get("warnings", []), *analysis.warnings]
     expected_rows = (
         len(manifest.get("scales", {}))
-        * sum(len(items) for items in manifest.get("strategies", {}).values())
+        * len(manifest.get("scenarios", []))
+        * len(manifest.get("strategies", []))
         * int(manifest.get("repetitions", 0))
     )
     if expected_rows and len(analysis.rows) != expected_rows:
@@ -184,9 +185,9 @@ def generate_dashboard(
   </div>
   <h2>Run-Konfiguration und Reproduzierbarkeit</h2>
   <section class="panel"><dl class="repro">{reproducibility_rows}</dl></section>
-  <h2>Hypothesenbewertung</h2>
+  <h2>Vergleichsbefunde</h2>
   <section class="panel">
-    <table><thead><tr><th>ID</th><th>Hypothese</th><th>Status</th><th>Kernevidenz</th></tr></thead>
+    <table><thead><tr><th>ID</th><th>Vergleich</th><th>Einordnung</th><th>Kernevidenz</th></tr></thead>
     <tbody>{assessment_rows}</tbody></table>
   </section>
   <h2>Interaktive Szenarien</h2>
@@ -200,7 +201,7 @@ def generate_dashboard(
     <a href="../manifest.json">Manifest</a>
     <a href="../metrics/results.csv">Rohmetriken (CSV)</a>
     <a href="../metrics/summary_by_scenario.csv">Aggregation (CSV)</a>
-    <a href="../analysis/hypothesis_assessment.json">Hypothesen (JSON)</a>
+    <a href="../analysis/comparison_assessment.json">Vergleichsbefunde (JSON)</a>
     {artifact_links}
     {raw_links}
   </section>
@@ -271,11 +272,8 @@ def _reproducibility_rows(manifest: dict) -> str:
         ("Warmups", manifest.get("warmups", "nicht erhoben")),
         ("Messwiederholungen", manifest.get("repetitions", "nicht erhoben")),
         (
-            "Strategiematrix",
-            "; ".join(
-                f"{scenario}: {', '.join(strategies)}"
-                for scenario, strategies in manifest.get("strategies", {}).items()
-            )
+            "Indexsets",
+            ", ".join(str(strategy) for strategy in manifest.get("strategies", []))
             or "nicht erhoben",
         ),
     ]

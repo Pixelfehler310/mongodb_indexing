@@ -6,12 +6,16 @@ from typing import Any
 
 from rich.console import Console
 from rich.panel import Panel
-from rich.progress import BarColumn, MofNCompleteColumn, Progress, SpinnerColumn, TextColumn, TimeElapsedColumn
+from rich.progress import BarColumn, MofNCompleteColumn, Progress, TextColumn, TimeElapsedColumn
 from rich.table import Table
 from rich.text import Text
 
-from mongodb_indexing_lab.benchmark.metrics import MetricRow
-from mongodb_indexing_lab.benchmark.profiles import SCENARIO_STRATEGY_MATRIX, RunProfile
+from mongodb_indexing_lab.benchmark.metrics import MetricRow, WriteMetricRow
+from mongodb_indexing_lab.benchmark.profiles import (
+    INDEX_SET_NAMES,
+    READ_SCENARIO_NAMES,
+    RunProfile,
+)
 from mongodb_indexing_lab.config import Settings
 from mongodb_indexing_lab.data.seed import SeedResult
 from mongodb_indexing_lab.indexes.registry import IndexStrategy
@@ -131,7 +135,6 @@ class RichBenchmarkReporter:
         table.add_row("Scales", ", ".join(f"{name}={count:,}" for name, count in profile.scales.items()))
         self.console.print(Panel(table, title="MongoDB Indexing Benchmark", border_style="cyan"))
         self._progress = Progress(
-            SpinnerColumn(),
             TextColumn("[bold blue]{task.description}"),
             BarColumn(),
             MofNCompleteColumn(),
@@ -186,6 +189,9 @@ class RichBenchmarkReporter:
                 sort=sort_text,
             )
         )
+
+    def write_measurement_complete(self, row: WriteMetricRow) -> None:
+        self._advance(f"Measured {row.operation} / {row.strategy}")
 
     def visualization_complete(self, *, run_directory: Path, paths: dict[str, Path]) -> None:
         self._advance("Generated visual report")
@@ -273,8 +279,13 @@ class RichBenchmarkReporter:
 
 
 def _total_steps(profile: RunProfile) -> int:
-    scenario_strategy_count = sum(len(strategy_names) for strategy_names in SCENARIO_STRATEGY_MATRIX.values())
-    per_scale_steps = 1 + (scenario_strategy_count * (profile.warmups + profile.repetitions))
+    scenario_strategy_count = len(READ_SCENARIO_NAMES) * len(INDEX_SET_NAMES)
+    write_steps = 3 * len(INDEX_SET_NAMES) * profile.write_repetitions
+    per_scale_steps = (
+        1
+        + (scenario_strategy_count * (profile.warmups + profile.repetitions))
+        + write_steps
+    )
     chart_steps = 1 if profile.generate_charts else 0
     return max(1, (per_scale_steps * len(profile.scales)) + chart_steps)
 

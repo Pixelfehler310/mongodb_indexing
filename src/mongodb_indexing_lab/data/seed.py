@@ -19,7 +19,9 @@ class SeedResult:
     inactive_count: int
     category_counts: dict[str, int]
     tag_counts: dict[str, int]
+    brand_counts: dict[str, int]
     selected_active_product_id: str
+    write_product_ids: tuple[str, ...]
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -60,6 +62,8 @@ def seed_collection(
     selected_active_product_id: str | None = None
     category_counts: Counter[str] = Counter()
     tag_counts: Counter[str] = Counter()
+    brand_counts: Counter[str] = Counter()
+    write_product_ids: list[str] = []
     buffer: list[dict[str, object]] = []
 
     for document in factory.iter_products(target_count):
@@ -68,6 +72,9 @@ def seed_collection(
             selected_active_product_id = str(document["productId"])
         category_counts.update([str(document["category"])])
         tag_counts.update([str(tag) for tag in document["tags"]])
+        brand_counts.update([str(document["brand"])])
+        if len(write_product_ids) < 100:
+            write_product_ids.append(str(document["productId"]))
         buffer.append(document)
         if len(buffer) >= settings.insert_batch_size:
             collection.insert_many(buffer, ordered=False)
@@ -86,7 +93,9 @@ def seed_collection(
         inactive_count=target_count - active_count,
         category_counts=dict(sorted(category_counts.items())),
         tag_counts=dict(tag_counts.most_common()),
+        brand_counts=dict(brand_counts.most_common()),
         selected_active_product_id=selected_active_product_id,
+        write_product_ids=tuple(write_product_ids),
     )
 
 
@@ -97,9 +106,14 @@ def format_seed_summary(result: SeedResult) -> str:
     category_summary = ", ".join(
         f"{category}={count}" for category, count in result.category_counts.items()
     )
+    brand_summary = (
+        f"Northstar={result.brand_counts.get('Northstar', 0)}, "
+        f"Summit={result.brand_counts.get('Summit', 0)}"
+    )
     return (
         f"Seeded scale '{result.scale_name}' with {result.document_count} documents\n"
         f"Active={result.active_count}, Inactive={result.inactive_count}\n"
         f"Categories: {category_summary}\n"
+        f"Brand selectivity: {brand_summary}\n"
         f"Top tags: {top_tags}"
     )

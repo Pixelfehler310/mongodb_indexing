@@ -3,9 +3,11 @@ from pathlib import Path
 from mongodb_indexing_lab.benchmark.metrics import (
     IndexObservation,
     MetricRow,
+    WriteMetricRow,
     build_summary_rows,
     write_index_observation_artifacts,
     write_metric_artifacts,
+    write_write_metric_artifacts,
 )
 
 
@@ -78,3 +80,17 @@ def test_index_observations_are_written_as_csv_and_json(tmp_path: Path) -> None:
     assert "idx_product_id_full" in paths["index_observations_csv"].read_text(
         encoding="utf-8"
     )
+
+
+def test_write_metrics_include_median_and_iqr_artifacts(tmp_path: Path) -> None:
+    rows = [
+        WriteMetricRow("demo", "full", "tiny", 1000, "B", "w1_insert", 1, 100, 8.0, 100, "x"),
+        WriteMetricRow("demo", "full", "tiny", 1000, "B", "w1_insert", 2, 100, 12.0, 100, "x"),
+    ]
+
+    paths = write_write_metric_artifacts(rows, tmp_path)
+
+    assert paths["write_results_csv"].exists()
+    summary = paths["write_summary_csv"].read_text(encoding="utf-8")
+    assert "10.0" in summary
+    assert "2.0" in summary

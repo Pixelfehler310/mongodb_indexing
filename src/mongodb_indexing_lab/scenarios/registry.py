@@ -6,11 +6,10 @@ from typing import Callable
 from mongodb_indexing_lab.scenarios.queries import (
     PreparedQuery,
     ScenarioContext,
-    active_product_lookup,
-    shop_filter_sort,
-    standard_category_filter,
-    tag_search,
-    tag_search_selective,
+    q1_price_range,
+    q2_tag,
+    q3_brand,
+    q4_product_lookup,
 )
 
 
@@ -21,14 +20,13 @@ ScenarioBuilder = Callable[[ScenarioContext], PreparedQuery]
 class QueryScenario:
     name: str
     description: str
-    compatible_strategies: tuple[str, ...]
     builder: ScenarioBuilder
 
     def build(self, context: ScenarioContext | None = None) -> PreparedQuery:
         return self.builder(context or ScenarioContext())
 
 
-def _no_collection(builder: Callable[[], PreparedQuery]) -> ScenarioBuilder:
+def _static(builder: Callable[[], PreparedQuery]) -> ScenarioBuilder:
     def wrapper(_: ScenarioContext) -> PreparedQuery:
         return builder()
 
@@ -36,45 +34,46 @@ def _no_collection(builder: Callable[[], PreparedQuery]) -> ScenarioBuilder:
 
 
 def _build_registry() -> dict[str, QueryScenario]:
+    definitions: tuple[tuple[str, str, ScenarioBuilder], ...] = (
+        (
+            "q1_narrow",
+            "Active electronics from 100 to 150 EUR, ordered by ascending price.",
+            _static(lambda: q1_price_range(100, 150)),
+        ),
+        (
+            "q1_broad",
+            "Active electronics from 100 to 900 EUR, ordered by ascending price.",
+            _static(lambda: q1_price_range(100, 900)),
+        ),
+        (
+            "q2_common",
+            "Active products with the common outdoor tag.",
+            _static(lambda: q2_tag("outdoor")),
+        ),
+        (
+            "q2_rare",
+            "Active products with the rare limited tag.",
+            _static(lambda: q2_tag("limited")),
+        ),
+        (
+            "q3_common",
+            "Active Northstar electronics ordered by ascending price.",
+            _static(lambda: q3_brand("Northstar")),
+        ),
+        (
+            "q3_rare",
+            "Active Summit electronics ordered by ascending price.",
+            _static(lambda: q3_brand("Summit")),
+        ),
+        (
+            "q4_product_lookup",
+            "Exact lookup of an existing productId.",
+            q4_product_lookup,
+        ),
+    )
     return {
-        "standard_category_filter": QueryScenario(
-            name="standard_category_filter",
-            description="Find all products in the Sports category.",
-            compatible_strategies=("baseline_none", "single_category"),
-            builder=_no_collection(standard_category_filter),
-        ),
-        "shop_filter_sort": QueryScenario(
-            name="shop_filter_sort",
-            description="Filter electronics products that are active and sort by price descending.",
-            compatible_strategies=(
-                "baseline_none",
-                "compound_bad_sort_first",
-                "compound_esr",
-            ),
-            builder=_no_collection(shop_filter_sort),
-        ),
-        "tag_search": QueryScenario(
-            name="tag_search",
-            description="Find all products tagged with outdoor.",
-            compatible_strategies=("baseline_none", "multikey_tags"),
-            builder=_no_collection(tag_search),
-        ),
-        "tag_search_selective": QueryScenario(
-            name="tag_search_selective",
-            description="Find all products tagged with the more selective limited tag.",
-            compatible_strategies=("baseline_none", "multikey_tags"),
-            builder=_no_collection(tag_search_selective),
-        ),
-        "active_product_lookup": QueryScenario(
-            name="active_product_lookup",
-            description="Look up one active product by productId while preserving partial-index eligibility.",
-            compatible_strategies=(
-                "baseline_none",
-                "full_product_id",
-                "partial_product_active",
-            ),
-            builder=active_product_lookup,
-        ),
+        name: QueryScenario(name=name, description=description, builder=builder)
+        for name, description, builder in definitions
     }
 
 

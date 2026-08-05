@@ -16,11 +16,11 @@ def generate_visual_report(run_directory):
     result = dict(chart_paths)
     result["dashboard_html"] = dashboard_path
     result["summary_markdown"] = summary_path
-    result["hypothesis_assessment_json"] = (
-        run_directory / "analysis" / "hypothesis_assessment.json"
+    result["comparison_assessment_json"] = (
+        run_directory / "analysis" / "comparison_assessment.json"
     )
-    result["hypothesis_assessment_csv"] = (
-        run_directory / "analysis" / "hypothesis_assessment.csv"
+    result["comparison_assessment_csv"] = (
+        run_directory / "analysis" / "comparison_assessment.csv"
     )
     return result
 

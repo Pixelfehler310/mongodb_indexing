@@ -11,13 +11,15 @@ from mongodb_indexing_lab.benchmark.artifacts import read_json
 from mongodb_indexing_lab.benchmark.metrics import (
     IndexObservation,
     MetricRow,
+    WriteMetricRow,
     build_summary_rows,
+    build_write_summary_rows,
 )
 
 
 @dataclass(frozen=True, slots=True)
-class HypothesisAssessment:
-    hypothesis_id: str
+class ComparisonAssessment:
+    comparison_id: str
     title: str
     status: str
     evidence: str
@@ -29,7 +31,9 @@ class AnalysisResult:
     rows: tuple[MetricRow, ...]
     summary_rows: tuple[dict[str, Any], ...]
     index_observations: tuple[IndexObservation, ...]
-    assessments: tuple[HypothesisAssessment, ...]
+    write_rows: tuple[WriteMetricRow, ...]
+    write_summary_rows: tuple[dict[str, Any], ...]
+    assessments: tuple[ComparisonAssessment, ...]
     warnings: tuple[str, ...]
 
 
@@ -42,24 +46,24 @@ def analyze_run(run_directory: Path, *, write_artifacts: bool = True) -> Analysi
         raise RuntimeError(f"Metrics file is empty: {metrics_path}")
     observations_path = run_directory / "metrics" / "index_observations.csv"
     observations = tuple(
-        _read_index_observations(observations_path)
-        if observations_path.exists()
-        else []
+        _read_index_observations(observations_path) if observations_path.exists() else []
     )
+    writes_path = run_directory / "metrics" / "write_results.csv"
+    write_rows = tuple(_read_write_rows(writes_path) if writes_path.exists() else [])
     warnings: list[str] = []
     if not observations:
-        warnings.append(
-            "Indexgrößen und Erstellungszeiten wurden in diesem Run nicht erhoben."
-        )
+        warnings.append("Indexspeicher und Erstellungszeiten wurden nicht erhoben.")
+    if not write_rows:
+        warnings.append("Write-Batches wurden nicht erhoben.")
     manifest = read_json(run_directory / "manifest.json")
     result = AnalysisResult(
         manifest=manifest,
         rows=rows,
         summary_rows=tuple(build_summary_rows(list(rows))),
         index_observations=observations,
-        assessments=tuple(
-            assess_hypotheses(list(rows), list(observations), manifest)
-        ),
+        write_rows=write_rows,
+        write_summary_rows=tuple(build_write_summary_rows(list(write_rows))),
+        assessments=tuple(assess_index_sets(list(rows), list(observations), list(write_rows))),
         warnings=tuple(warnings),
     )
     if write_artifacts:
@@ -67,248 +71,129 @@ def analyze_run(run_directory: Path, *, write_artifacts: bool = True) -> Analysi
     return result
 
 
-def assess_hypotheses(
+def assess_index_sets(
     rows: list[MetricRow],
     observations: list[IndexObservation],
-    manifest: dict[str, Any] | None = None,
-) -> list[HypothesisAssessment]:
-    return [
-        _assess_h1(rows),
-        _assess_h2(rows),
-        _assess_h3(rows, manifest or {}),
-        _assess_h4(rows, observations),
-    ]
+    write_rows: list[WriteMetricRow],
+) -> list[ComparisonAssessment]:
+    assessments: list[ComparisonAssessment] = []
+    scenarios = sorted({row.scenario for row in rows})
+    for scenario in scenarios:
+        scenario_rows = [row for row in rows if row.scenario == scenario]
+        largest_count = max(row.document_count for row in scenario_rows)
+        largest = [row for row in scenario_rows if row.document_count == largest_count]
+        strategies = sorted({row.strategy for row in largest})
+        latency = {
+            strategy: float(
+                median(row.execution_time_ms for row in largest if row.strategy == strategy)
+            )
+            for strategy in strategies
+        }
+        docs = {
+            strategy: float(
+                median(row.total_docs_examined for row in largest if row.strategy == strategy)
+            )
+            for strategy in strategies
+        }
+        fastest = min(latency, key=latency.get)
+        least_docs = min(docs, key=docs.get)
+        assessments.append(
+            ComparisonAssessment(
+                comparison_id=f"READ-{scenario}",
+                title=f"Szenariolokaler Lesevergleich: {scenario}",
+                status="szenariolokal",
+                evidence=(
+                    f"Bei {largest_count:,} Dokumenten: niedrigste Medianlatenz {fastest} "
+                    f"({latency[fastest]:.3f} ms); geringster Dokumentaufwand {least_docs} "
+                    f"({docs[least_docs]:,.0f} untersucht)."
+                ),
+            )
+        )
+
+    storage = _set_storage_at_largest_scale(observations)
+    if storage:
+        smallest = min(storage, key=storage.get)
+        assessments.append(
+            ComparisonAssessment(
+                comparison_id="STORAGE",
+                title="Speichervergleich vollständiger Indexsets",
+                status="ressourcenlokal",
+                evidence=(
+                    f"Kleinster gemessener Gesamtindexspeicher: {smallest} "
+                    f"mit {storage[smallest] / 1024:.1f} KiB."
+                ),
+            )
+        )
+
+    for operation in sorted({row.operation for row in write_rows}):
+        operation_rows = [row for row in write_rows if row.operation == operation]
+        largest_count = max(row.document_count for row in operation_rows)
+        largest = [row for row in operation_rows if row.document_count == largest_count]
+        medians = {
+            strategy: float(
+                median(
+                    row.execution_time_ms
+                    for row in largest
+                    if row.strategy == strategy
+                )
+            )
+            for strategy in sorted({row.strategy for row in largest})
+        }
+        fastest = min(medians, key=medians.get)
+        assessments.append(
+            ComparisonAssessment(
+                comparison_id=f"WRITE-{operation}",
+                title=f"Write-Vergleich: {operation}",
+                status="ressourcenlokal",
+                evidence=(
+                    f"Bei {largest_count:,} Dokumenten: niedrigste Medianlatenz {fastest} "
+                    f"({medians[fastest]:.3f} ms)."
+                ),
+            )
+        )
+    return assessments
 
 
 def write_analysis_artifacts(
-    result: AnalysisResult,
-    analysis_directory: Path,
+    result: AnalysisResult, analysis_directory: Path
 ) -> dict[str, Path]:
     analysis_directory.mkdir(parents=True, exist_ok=True)
-    json_path = analysis_directory / "hypothesis_assessment.json"
-    csv_path = analysis_directory / "hypothesis_assessment.csv"
+    json_path = analysis_directory / "comparison_assessment.json"
+    csv_path = analysis_directory / "comparison_assessment.csv"
     payload = [asdict(item) for item in result.assessments]
     json_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
     with csv_path.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(
-            handle,
-            fieldnames=["hypothesis_id", "title", "status", "evidence"],
+            handle, fieldnames=["comparison_id", "title", "status", "evidence"]
         )
         writer.writeheader()
         writer.writerows(payload)
+    return {"comparison_assessment_json": json_path, "comparison_assessment_csv": csv_path}
+
+
+def _set_storage_at_largest_scale(
+    observations: list[IndexObservation],
+) -> dict[str, int]:
+    usable = [item for item in observations if item.set_total_size_bytes > 0]
+    if not usable:
+        return {}
+    largest_count = max(item.document_count for item in usable)
     return {
-        "hypothesis_assessment_json": json_path,
-        "hypothesis_assessment_csv": csv_path,
-    }
-
-
-def _assess_h1(rows: list[MetricRow]) -> HypothesisAssessment:
-    baseline = _group_by_scale(rows, "standard_category_filter", "baseline_none")
-    indexed = _group_by_scale(rows, "standard_category_filter", "single_category")
-    scales = sorted(set(baseline) & set(indexed))
-    supported = bool(scales) and all(
-        _all_ixscan(indexed[scale])
-        and all(
-            item.total_docs_examined <= 1.05 * max(item.n_returned, 1)
-            for item in indexed[scale]
-        )
-        and max(item.total_docs_examined for item in indexed[scale])
-        < min(item.total_docs_examined for item in baseline[scale])
-        for scale in scales
-    )
-    return HypothesisAssessment(
-        "H1",
-        "Single-Field-Index reduziert den Suchaufwand",
-        "unterstützt" if supported else "nicht unterstützt",
-        _largest_scale_evidence(baseline, indexed, "Docs untersucht"),
-    )
-
-
-def _assess_h2(rows: list[MetricRow]) -> HypothesisAssessment:
-    baseline = _group_by_scale(rows, "shop_filter_sort", "baseline_none")
-    bad = _group_by_scale(rows, "shop_filter_sort", "compound_bad_sort_first")
-    esr = _group_by_scale(rows, "shop_filter_sort", "compound_esr")
-    scales = sorted(set(baseline) & set(bad) & set(esr))
-    supported = bool(scales) and all(
-        _all_ixscan(esr[scale])
-        and not any(item.has_sort_stage for item in esr[scale])
-        and max(item.total_docs_examined for item in esr[scale])
-        < min(item.total_docs_examined for item in baseline[scale])
-        and max(item.total_docs_examined for item in esr[scale])
-        < min(item.total_docs_examined for item in bad[scale])
-        and max(item.total_keys_examined for item in esr[scale])
-        < min(item.total_keys_examined for item in bad[scale])
-        for scale in scales
-    )
-    evidence = _largest_scale_evidence(bad, esr, "Keys untersucht")
-    return HypothesisAssessment(
-        "H2",
-        "ESR-Reihenfolge verbessert den Compound-Zugriff",
-        "unterstützt" if supported else "nicht unterstützt",
-        evidence,
-    )
-
-
-def _assess_h3(
-    rows: list[MetricRow],
-    manifest: dict[str, Any],
-) -> HypothesisAssessment:
-    structural = True
-    deltas: dict[str, float] = {}
-    prevalence: dict[str, float] = {}
-    for scenario in ("tag_search", "tag_search_selective"):
-        baseline = _group_by_scale(rows, scenario, "baseline_none")
-        indexed = _group_by_scale(rows, scenario, "multikey_tags")
-        scales = sorted(set(baseline) & set(indexed))
-        if not scales:
-            structural = False
-            continue
-        structural = structural and all(
-            _all_ixscan(indexed[scale])
-            and max(item.total_docs_examined for item in indexed[scale])
-            < min(item.total_docs_examined for item in baseline[scale])
-            for scale in scales
-        )
-        largest = max(scales, key=lambda scale: indexed[scale][0].document_count)
-        tag_name = "outdoor" if scenario == "tag_search" else "limited"
-        seed_summary = manifest.get("seed_summaries", {}).get(largest, {})
-        prevalence[scenario] = (
-            int(seed_summary.get("tag_counts", {}).get(tag_name, 0))
-            / max(int(seed_summary.get("document_count", 0)), 1)
-            if seed_summary
-            else _median(indexed[largest], "n_returned")
-            / indexed[largest][0].document_count
-        )
-        deltas[scenario] = (
-            _median(baseline[largest], "execution_time_ms")
-            - _median(indexed[largest], "execution_time_ms")
-        )
-    temporal = (
-        "tag_search" in deltas
-        and "tag_search_selective" in deltas
-        and deltas["tag_search_selective"] > deltas["tag_search"]
-    )
-    status = "unterstützt" if structural and temporal else (
-        "gemischt" if structural else "nicht unterstützt"
-    )
-    evidence = (
-        "Multikey strukturell wirksam; Prävalenz outdoor/limited "
-        f"{prevalence.get('tag_search', 0):.1%}/"
-        f"{prevalence.get('tag_search_selective', 0):.1%}; "
-        "Laufzeitvorteil der selektiveren Variante "
-        f"{'größer' if temporal else 'nicht größer oder nicht erhoben'}."
-    )
-    return HypothesisAssessment(
-        "H3",
-        "Multikey-Nutzen hängt von der Selektivität ab",
-        status,
-        evidence,
-    )
-
-
-def _assess_h4(
-    rows: list[MetricRow],
-    observations: list[IndexObservation],
-) -> HypothesisAssessment:
-    strategy_support: dict[str, bool] = {}
-    for strategy in ("full_product_id", "partial_product_active"):
-        grouped = _group_by_scale(rows, "active_product_lookup", strategy)
-        if not grouped:
-            strategy_support[strategy] = False
-            continue
-        strategy_support[strategy] = all(
-            _all_ixscan(group)
-            and all(
-                item.total_docs_examined <= 1
-                and item.total_keys_examined <= 1
-                and item.n_returned == 1
-                for item in group
+        strategy: int(
+            median(
+                item.set_total_size_bytes
+                for item in usable
+                if item.document_count == largest_count and item.strategy == strategy
             )
-            for group in grouped.values()
         )
-    partial_supported = strategy_support.get("partial_product_active", False)
-    full_available = bool(
-        _group_by_scale(rows, "active_product_lookup", "full_product_id")
-    )
-    query_supported = partial_supported and (
-        not full_available or strategy_support.get("full_product_id", False)
-    )
-    full_size = _largest_index_size(observations, "full_product_id")
-    partial_size = _largest_index_size(observations, "partial_product_active")
-    sizes_available = full_size is not None and partial_size is not None
-    smaller = sizes_available and partial_size < full_size
-    status = (
-        "unterstützt"
-        if query_supported and full_available and smaller
-        else "gemischt"
-        if query_supported
-        else "nicht unterstützt"
-    )
-    evidence = (
-        f"Full Index: {_format_bytes(full_size)}, Partial Index: {_format_bytes(partial_size)}."
-        if sizes_available
-        else "Query-Zugriff bewertet; Indexgrößen wurden nicht erhoben."
-    )
-    return HypothesisAssessment(
-        "H4",
-        "Partial Index bleibt präzise und ist kleiner",
-        status,
-        evidence,
-    )
-
-
-def _group_by_scale(
-    rows: list[MetricRow],
-    scenario: str,
-    strategy: str,
-) -> dict[str, list[MetricRow]]:
-    grouped: dict[str, list[MetricRow]] = {}
-    for row in rows:
-        if row.scenario == scenario and row.strategy == strategy:
-            grouped.setdefault(row.scale_name, []).append(row)
-    return grouped
-
-
-def _all_ixscan(rows: list[MetricRow]) -> bool:
-    return bool(rows) and all("IXSCAN" in row.winning_stage_summary for row in rows)
-
-
-def _median(rows: list[MetricRow], attribute: str) -> float:
-    return float(median(getattr(item, attribute) for item in rows))
-
-
-def _largest_scale_evidence(
-    first: dict[str, list[MetricRow]],
-    second: dict[str, list[MetricRow]],
-    label: str,
-) -> str:
-    scales = set(first) & set(second)
-    if not scales:
-        return "Vergleichsdaten nicht vollständig erhoben."
-    largest = max(scales, key=lambda scale: first[scale][0].document_count)
-    return (
-        f"{label} bei {first[largest][0].document_count:,} Dokumenten: "
-        f"{_median(first[largest], 'total_docs_examined' if 'Docs' in label else 'total_keys_examined'):,.0f} "
-        f"vs. {_median(second[largest], 'total_docs_examined' if 'Docs' in label else 'total_keys_examined'):,.0f}."
-    )
-
-
-def _largest_index_size(
-    observations: list[IndexObservation],
-    strategy: str,
-) -> int | None:
-    matches = [item for item in observations if item.strategy == strategy]
-    if not matches:
-        return None
-    largest_count = max(item.document_count for item in matches)
-    sizes = [item.size_bytes for item in matches if item.document_count == largest_count]
-    return int(median(sizes)) if sizes else None
-
-
-def _format_bytes(value: int | None) -> str:
-    if value is None:
-        return "nicht erhoben"
-    return f"{value / 1024:.1f} KiB"
+        for strategy in sorted(
+            {
+                item.strategy
+                for item in usable
+                if item.document_count == largest_count
+            }
+        )
+    }
 
 
 def _read_metric_rows(path: Path) -> list[MetricRow]:
@@ -360,6 +245,28 @@ def _read_index_observations(path: Path) -> list[IndexObservation]:
                     partial_filter_expression=partial,
                     build_time_ms=float(row["build_time_ms"]),
                     size_bytes=int(row["size_bytes"]),
+                    unique=row.get("unique", "false").lower() == "true",
+                    set_total_size_bytes=int(row.get("set_total_size_bytes") or 0),
                 )
             )
         return observations
+
+
+def _read_write_rows(path: Path) -> list[WriteMetricRow]:
+    with path.open("r", encoding="utf-8", newline="") as handle:
+        return [
+            WriteMetricRow(
+                run_id=row["run_id"],
+                profile=row["profile"],
+                scale_name=row["scale_name"],
+                document_count=int(row["document_count"]),
+                strategy=row["strategy"],
+                operation=row["operation"],
+                repetition=int(row["repetition"]),
+                batch_size=int(row["batch_size"]),
+                execution_time_ms=float(row["execution_time_ms"]),
+                affected_count=int(row["affected_count"]),
+                created_at=row["created_at"],
+            )
+            for row in csv.DictReader(handle)
+        ]
